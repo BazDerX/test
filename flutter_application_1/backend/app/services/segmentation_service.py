@@ -19,18 +19,26 @@ class ObjectSegmentationService:
             from sam2.build_sam import build_sam2
             from sam2.sam2_image_predictor import SAM2ImagePredictor
             cfg = self.runtime.settings
+            device = torch.device(cfg.sam_device)
+            if device.type == 'cuda':
+                self.runtime.release_diffusion()
             if self.runtime.predictor is None:
                 model = build_sam2(cfg.sam_config, cfg.sam_checkpoint, device=cfg.sam_device, apply_postprocessing=False)
                 self.runtime.predictor = SAM2ImagePredictor(model)
             predictor = self.runtime.predictor
-            with torch.inference_mode():
-                predictor.set_image(np.array(image.convert('RGB'), copy=True))
-                masks, scores, _ = predictor.predict(
-                    point_coords=None if point is None else np.array([point], dtype=np.float32),
-                    point_labels=None if point is None else np.array([1], dtype=np.int32),
-                    box=None if box is None else np.array(box, dtype=np.float32),
-                    multimask_output=True,
-                )
+            if predictor.device.type != device.type or (device.index is not None and predictor.device != device):
+                predictor.model.to(device)
+            try:
+                with torch.inference_mode():
+                    predictor.set_image(np.array(image.convert('RGB'), copy=True))
+                    masks, scores, _ = predictor.predict(
+                        point_coords=None if point is None else np.array([point], dtype=np.float32),
+                        point_labels=None if point is None else np.array([1], dtype=np.int32),
+                        box=None if box is None else np.array(box, dtype=np.float32),
+                        multimask_output=True,
+                    )
+            finally:
+                predictor.reset_predictor()
             index = int(np.argmax(scores))
             mask = masks[index]
             if mask.shape != (height, width) or not mask.any():

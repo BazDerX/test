@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -11,8 +12,12 @@ import 'package:flutter_application_1/services/ai_api_service.dart';
 import 'package:flutter_application_1/services/room_image_service.dart';
 import 'package:flutter_application_1/screens/ai_processing_screen.dart';
 import 'package:flutter_application_1/screens/ai_result_screen.dart';
+import 'package:flutter_application_1/screens/ai_interior_screen.dart';
+import 'package:flutter_application_1/screens/room_removal_result_screen.dart';
+import 'package:flutter_application_1/services/project_store.dart';
 import 'package:flutter_application_1/theme/app_theme.dart';
 import 'package:flutter_application_1/widgets/before_after_slider.dart';
+import 'package:flutter_application_1/widgets/object_mask_editor.dart';
 
 class JobApi extends AiApiService {
   int submissions = 0, polls = 0, cancellations = 0;
@@ -44,8 +49,105 @@ class JobApi extends AiApiService {
   }
 }
 
+class RemovalApi extends AiApiService {
+  RemovalApi(this.output);
+  final RoomImage output;
+  final finishRemoval = Completer<void>();
+  int removals = 0;
+  List<double>? prompt;
+
+  @override
+  Future<Map<String, dynamic>> health() async => {
+    'capabilities': {'segmentation': true, 'removal': true},
+  };
+
+  @override
+  Future<void> prepareSource(RoomDesignProject draft) async {
+    draft.roomId = 'room';
+    draft.sourceImageId = draft.workingImageId = 'original';
+  }
+
+  @override
+  Future<SelectedObjectMask> segment(
+    RoomDesignProject draft, {
+    List<double>? point,
+    List<double>? box,
+  }) async {
+    prompt = point;
+    return SelectedObjectMask(id: 'mask', overlay: output.bytes, manual: false);
+  }
+
+  @override
+  Future<void> removeFurniture(RoomDesignProject draft) async {
+    if (++removals == 1) throw const AiApiException('Алдаа гарлаа');
+    await finishRemoval.future;
+    draft.workingImage = output;
+    draft.workingImageId = 'cleaned';
+    draft.masks.clear();
+  }
+}
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  testWidgets('Tap, preview, confirm, retry and save the removal result', (
+    tester,
+  ) async {
+    final bytes = File('assets/images/room_input.png').readAsBytesSync();
+    final draft =
+        RoomDesignProject(
+            sourceImage: RoomImage(path: 'before.png', bytes: bytes),
+          )
+          ..width = 340
+          ..height = 216;
+    final api = RemovalApi(RoomImage(path: 'after.png', bytes: bytes));
+    addTearDown(api.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AiInteriorScreen(draft: draft, api: api),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final editor = find.byType(ObjectMaskEditor);
+    await tester.ensureVisible(editor);
+    await tester.tapAt(tester.getCenter(editor));
+    await tester.pumpAndSettle();
+    expect(api.prompt![0], closeTo(170, .1));
+    expect(api.prompt![1], closeTo(108, .1));
+    expect(draft.masks.single.id, 'mask');
+    expect(api.removals, 0);
+    final confirm = find.textContaining('Сонгосон тавилгыг батлаад');
+    await tester.ensureVisible(confirm);
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(find.text('Алдаа гарлаа'), findsOneWidget);
+    final retry = find.text('Дахин оролдох');
+    await tester.ensureVisible(retry);
+    await tester.tap(retry);
+    await tester.pump();
+    expect(find.text('AI сонгосон тавилгыг арилгаж байна…'), findsOneWidget);
+    expect(find.byType(RoomRemovalResultScreen), findsNothing);
+    api.finishRemoval.complete();
+    await tester.pumpAndSettle();
+    final comparison = tester.widget<BeforeAfterSlider>(
+      find.byType(BeforeAfterSlider),
+    );
+    expect(comparison.before, same(draft.sourceImage.bytes));
+    expect(comparison.after, same(api.output.bytes));
+    final save = find.text('Өрөөг хадгалах');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    final project = ProjectStore.instance.find('local-removal-cleaned')!;
+    expect(project.roomId, 'room');
+    expect(project.backgroundImageId, 'cleaned');
+    expect(project.emptyPath, 'after.png');
+    final restart = find.text('Дахин боловсруулах');
+    await tester.ensureVisible(restart);
+    await tester.tap(restart);
+    await tester.pumpAndSettle();
+    expect(draft.workingImageId, 'original');
+    expect(find.byType(RoomRemovalResultScreen), findsNothing);
+  });
   testWidgets('Completed server job automatically opens real output', (
     tester,
   ) async {
@@ -70,6 +172,50 @@ void main() {
     expect(draft.sourceImage.bytes, bytes);
     expect(tester.takeException(), isNull);
   });
+  testWidgets(
+    'A removal opened from a saved project keeps its name and placements',
+    (tester) async {
+      final bytes = File('assets/images/room_input.png').readAsBytesSync();
+      final draft =
+          RoomDesignProject(
+              sourceImage: RoomImage(path: 'original.png', bytes: bytes),
+            )
+            ..projectId = 'existing-project'
+            ..roomId = 'room'
+            ..sourceImageId = 'original'
+            ..workingImageId = 'new-background'
+            ..workingImage = RoomImage(
+              path: 'new-background.png',
+              bytes: bytes,
+            );
+      await ProjectStore.instance.put(
+        SavedDesignProject(
+          id: draft.projectId!,
+          name: 'Миний төсөл',
+          jobId: '',
+          sourceImageId: 'original',
+          outputImageId: 'old-background',
+          preferences: draft.preferences,
+          created: 1,
+          placements: [
+            PlacedFurniture(instanceId: 'placed', furnitureId: 'item'),
+          ],
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(home: RoomRemovalResultScreen(draft: draft)),
+      );
+      final save = find.text('Өрөөг хадгалах');
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      final updated = ProjectStore.instance.find('existing-project')!;
+      expect(updated.name, 'Миний төсөл');
+      expect(updated.backgroundImageId, 'new-background');
+      expect(updated.placements.single.instanceId, 'placed');
+    },
+  );
+
   test('Catalog totals require real prices and count quantities', () {
     expect(
       DesignFurniture.total(

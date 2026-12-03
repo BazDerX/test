@@ -68,6 +68,11 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/
+    - assets/models/
+    - web/placement_renderer.js
+    - web/placement_android.html
+    - web/placement_android.js
+    - web/vendor/three/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

@@ -18,13 +18,18 @@ class DesignDraftStore {
       'source_path': draft.sourceImage.path,
       'working_path': draft.workingImage.path,
       if (kIsWeb) 'source_bytes': base64Encode(draft.sourceImage.bytes),
-      if (kIsWeb) 'working_bytes': base64Encode(draft.workingImage.bytes),
+      if (kIsWeb &&
+          !identical(draft.sourceImage.bytes, draft.workingImage.bytes))
+        'working_bytes': base64Encode(draft.workingImage.bytes),
       'preferences': draft.preferences.toJson(),
       'room_id': draft.roomId,
+      'project_id': draft.projectId,
       'source_image_id': draft.sourceImageId,
+      'source_normalized': draft.sourceNormalized,
       'working_image_id': draft.workingImageId,
       'width': draft.width,
       'height': draft.height,
+      'removal_margin': draft.removalMargin,
       'previous_job_ids': draft.previousJobIds,
       'masks': draft.masks
           .map(
@@ -49,12 +54,16 @@ class DesignDraftStore {
     if (raw == null) return null;
     try {
       final data = jsonDecode(raw) as Map<String, dynamic>;
-      Future<RoomImage?> image(String key) async => kIsWeb
-          ? RoomImage(
-              path: data['${key}_path'] as String,
-              bytes: base64Decode(data['${key}_bytes'] as String),
-            )
-          : readDraftImage(data['${key}_path'] as String);
+      Future<RoomImage?> image(String key) async {
+        if (!kIsWeb) return readDraftImage(data['${key}_path'] as String);
+        final bytes = data['${key}_bytes'] as String?;
+        if (bytes == null) return null;
+        return RoomImage(
+          path: data['${key}_path'] as String,
+          bytes: base64Decode(bytes),
+        );
+      }
+
       final source = await image('source');
       if (source == null) return null;
       final draft = RoomDesignProject(
@@ -64,7 +73,9 @@ class DesignDraftStore {
         ),
       );
       draft.workingImage = await image('working') ?? source;
+      draft.projectId = data['project_id'] as String?;
       if (data['backend'] == AiApiService.instance.baseUrl) {
+        draft.sourceNormalized = data['source_normalized'] == true;
         draft.roomId = data['room_id'] as String?;
         draft.sourceImageId = data['source_image_id'] as String?;
         draft.workingImageId = data['working_image_id'] as String?;
@@ -89,6 +100,10 @@ class DesignDraftStore {
       }
       draft.width = data['width'] as int? ?? 0;
       draft.height = data['height'] as int? ?? 0;
+      final margin = data['removal_margin'];
+      if (const [0, 8, 16, 24].contains(margin)) {
+        draft.removalMargin = margin as int;
+      }
       return draft;
     } catch (_) {
       return null;

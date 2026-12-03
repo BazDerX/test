@@ -15,9 +15,11 @@ from .core.config import Settings
 from .core.database import Database
 from .core.errors import ServiceError
 from .models.schemas import SegmentRequest, RemovalRequest, GenerateRequest, ProjectRequest, ImageMetadata, RoomUploadResponse, JobResponse, ProjectResponse
+from .models.schemas import FurnitureDetections, RoomImageRequest, RemovalMaskRequest
 from .services.image_storage_service import ImageStorageService
 from .services.model_runtime import ModelRuntime
 from .services.segmentation_service import ObjectSegmentationService
+from .services.furniture_detection_service import FurnitureDetectionService
 from .services.furniture_removal_service import FurnitureRemovalService
 from .services.interior_generation_service import InteriorGenerationService
 from .services.job_service import JobService
@@ -30,6 +32,7 @@ def create_app(settings=None):
     images = ImageStorageService(cfg, db)
     runtime = ModelRuntime(cfg)
     segmentation = ObjectSegmentationService(runtime)
+    detection = FurnitureDetectionService(runtime)
     removal = FurnitureRemovalService(runtime)
     generation = InteriorGenerationService(runtime)
     jobs = JobService(db, images, generation, removal)
@@ -45,7 +48,6 @@ def create_app(settings=None):
     app = FastAPI(title='SANAA Interior Design', version='1.0.0', lifespan=lifespan)
     app.state.db, app.state.images, app.state.runtime = db, images, runtime
     app.state.jobs = jobs
-    app.add_middleware(CORSMiddleware, allow_origins=cfg.cors_origins.split(','), allow_methods=['GET', 'POST'], allow_headers=['Authorization', 'Content-Type'])
 
     @app.exception_handler(ServiceError)
     async def service_error(request, error):
@@ -85,6 +87,15 @@ def create_app(settings=None):
         except ServiceError as error:
             return await service_error(request, error)
 
+    # Register after the body limiter so CORS handles preflight first.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[origin.strip() for origin in cfg.cors_origins.split(',') if origin.strip()],
+        allow_origin_regex=r'http://(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?' if cfg.cors_allow_loopback else None,
+        allow_methods=['GET', 'POST'],
+        allow_headers=['Authorization', 'Content-Type'],
+    )
+
     def owner(authorization: str | None = Header(default=None)):
         token = authorization[7:] if authorization and authorization.startswith('Bearer ') else ''
         if not token or not any(secrets.compare_digest(token, allowed) for allowed in tokens):
@@ -98,7 +109,9 @@ def create_app(settings=None):
 
     @app.get('/health')
     def health():
-        return {'status': 'ok', 'capabilities': runtime.capabilities(), 'job_execution': 'sqlite_single_worker', 'automatic_upload': False}
+        capabilities = runtime.capabilities()
+        capabilities['detection'] = detection.available()
+        return {'status': 'ok', 'capabilities': capabilities, 'job_execution': 'sqlite_single_worker', 'automatic_upload': False}
 
     @app.post('/api/rooms', status_code=201, response_model=RoomUploadResponse)
     async def upload_room(file: UploadFile = File(...), user=Depends(owner)):
@@ -120,6 +133,17 @@ def create_app(settings=None):
             raise ServiceError(422, 'empty_mask', 'Маск хоосон байна.')
         return images.save(user, mask, 'mask', room_id, {'image_id': record['id'], 'method': 'manual'})
 
+    @app.post('/api/detect-furniture', response_model=FurnitureDetections)
+    def detect_furniture(request: RoomImageRequest, user=Depends(owner)):
+        _, source = images.source(request.room_id, user, request.image_id)
+        try:
+            return FurnitureDetections(detections=detection.detect(source))
+        except ServiceError:
+            raise
+        except Exception as error:
+            logging.getLogger(__name__).exception('Furniture detection failed')
+            raise ServiceError(503, 'detection_failed', 'Тавилга илрүүлж чадсангүй. Зураг дээр гараар сонгоно уу.') from error
+
     @app.post('/api/segment', status_code=201, response_model=ImageMetadata)
     def segment(request: SegmentRequest, user=Depends(owner)):
         record, source = images.source(request.room_id, user, request.image_id)
@@ -131,10 +155,27 @@ def create_app(settings=None):
             raise ServiceError(503, 'segmentation_failed', 'SAM 2 загвар ажилласангүй. Жин, тохиргоо болон санах ойг шалгана уу.') from error
         return images.save(user, mask, 'mask', request.room_id, {'image_id': record['id'], 'method': 'sam2', 'score': score})
 
+    def removal_inputs(request, user):
+        record, source = images.source(request.room_id, user, request.image_id)
+        normalized = request.dilation_at_1024
+        radius = request.dilation if normalized is None else round(normalized * source.width / 1024)
+        mask = images.combine_masks(
+            request.room_id, user, record, request.mask_ids, radius,
+            rounded=normalized is not None,
+        )
+        return record, source, mask, radius
+
+    @app.post('/api/masks/preview')
+    def preview_removal_mask(request: RemovalMaskRequest, user=Depends(owner)):
+        _, _, mask, _ = removal_inputs(request, user)
+        output = io.BytesIO()
+        mask.save(output, format='PNG')
+        return Response(output.getvalue(), media_type='image/png',
+                        headers={'Cache-Control': 'no-store'})
+
     @app.post('/api/remove-furniture', status_code=201, response_model=ImageMetadata)
     def remove_furniture(request: RemovalRequest, user=Depends(owner)):
-        record, source = images.source(request.room_id, user, request.image_id)
-        mask = images.combine_masks(request.room_id, user, record, request.mask_ids, request.dilation)
+        record, source, mask, radius = removal_inputs(request, user)
         runtime.require('removal')
         try:
             cleaned, parameters = removal.remove(source, mask, request.seed)
@@ -142,7 +183,9 @@ def create_app(settings=None):
             raise
         except Exception as error:
             raise ServiceError(503, 'inpainting_failed', 'Тавилга арилгах загвар ажилласангүй. Загварын тохиргоо болон санах ойг шалгана уу.') from error
-        parameters.update(source_image_id=record['id'], mask_ids=request.mask_ids, dilation=request.dilation)
+        parameters.update(source_image_id=record['id'], mask_ids=request.mask_ids, dilation=radius)
+        if request.dilation_at_1024 is not None:
+            parameters['dilation_at_1024'] = request.dilation_at_1024
         return images.save(user, cleaned, 'cleaned', request.room_id, parameters)
 
     @app.post('/api/generate', status_code=202, response_model=JobResponse)

@@ -6,12 +6,14 @@ import '../services/ai_api_service.dart';
 import '../services/design_image_export.dart';
 import '../models/room_design_project.dart';
 import '../models/design_preferences.dart';
+import '../models/furniture_model_assets.dart';
 import '../widgets/design_screen_layout.dart';
 import '../widgets/project_navigation.dart';
 import '../widgets/project_image.dart';
 import '../widgets/primary_button.dart';
 import 'projects_screen.dart';
 import 'placement_editor_screen.dart';
+import 'glb_placement_editor.dart';
 import 'ai_interior_screen.dart';
 import 'furniture_details_screen.dart';
 
@@ -46,6 +48,11 @@ class ProjectDetailsScreen extends StatelessWidget {
         );
       }
       final products = FurnitureStore.instance.products;
+      final hasGlbEditor =
+          supportsGlbPhotoEditor &&
+          p.backgroundImageId != null &&
+          p.backgroundImageId != p.sourceImageId &&
+          p.emptyPath != null;
       final lines = p.placements
           .map(
             (place) => (
@@ -104,10 +111,15 @@ class ProjectDetailsScreen extends StatelessWidget {
                       sourceImage: source,
                       preferences: p.preferences,
                     )
-                    ..roomId = p.roomId
+                    ..projectId = p.id
+                    ..roomId = p.sourceImageId.isEmpty ? null : p.roomId
                     ..sourceImageId = p.sourceImageId
-                    ..workingImageId = p.backgroundImageId ?? p.sourceImageId;
-              draft.workingImage = background ?? source;
+                    ..workingImageId = background == null
+                        ? p.sourceImageId
+                        : p.backgroundImageId ?? p.sourceImageId;
+              draft.workingImage = draft.roomId == null
+                  ? source
+                  : background ?? source;
               if (context.mounted) {
                 await Navigator.push<void>(
                   context,
@@ -120,14 +132,20 @@ class ProjectDetailsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           PrimaryButton(
-            label: 'Өрөөг засварлах',
+            label: hasGlbEditor ? 'Тавилга байрлуулах' : 'Өрөөг засварлах',
             onPressed: () => Navigator.push<void>(
               context,
               MaterialPageRoute(
-                builder: (_) => PlacementEditorScreen(projectId: p.id),
+                builder: (_) => hasGlbEditor
+                    ? GlbPlacementEditor(projectId: p.id)
+                    : PlacementEditorScreen(projectId: p.id),
               ),
             ),
           ),
+          if (p.roomWidthMeters != null && p.roomLengthMeters != null)
+            Text(
+              'Өрөөний хэмжилт · ${p.roomWidthMeters} × ${p.roomLengthMeters} м',
+            ),
           const SizedBox(height: 24),
           Text(
             'Төслийн тавилга · ${lines.length}',
@@ -139,6 +157,15 @@ class ProjectDetailsScreen extends StatelessWidget {
             ),
           ...lines.map((line) {
             final item = line.$2;
+            final model = furnitureModelNames[line.$1.furnitureId];
+            if (model != null) {
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.view_in_ar_outlined),
+                title: Text(model),
+                subtitle: const Text('3D загвар'),
+              );
+            }
             return item == null
                 ? const ListTile(title: Text('Каталогоос хасагдсан тавилга'))
                 : ListTile(

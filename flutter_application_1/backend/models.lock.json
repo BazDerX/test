@@ -7,6 +7,12 @@
     "config": "configs/sam2.1/sam2.1_hiera_t.yaml",
     "license": "Apache-2.0"
   },
+  "lama": {
+    "source": "https://github.com/advimman/lama",
+    "checkpoint_url": "https://github.com/Sanster/models/releases/download/add_big_lama/big-lama.pt",
+    "checkpoint_sha256": "344c77bbcb158f17dd143070d1e789f38a66c04202311ae3a258ef66667a9ea9",
+    "filename": "big-lama.pt"
+  },
   "base": {"repo": "stabilityai/stable-diffusion-xl-base-1.0", "revision": "462165984030d82259a11f4367a4eed129e94a7b", "directory": "sdxl-base", "license": "CreativeML Open RAIL++-M"},
   "controlnet": {"repo": "diffusers/controlnet-canny-sdxl-1.0", "revision": "eb115a19a10d14909256db740ed109532ab1483c", "directory": "controlnet-canny-sdxl", "license": "Open RAIL++"},
   "inpainting": {"repo": "diffusers/stable-diffusion-xl-1.0-inpainting-0.1", "revision": "115134f363124c53c7d878647567d04daf26e41e", "directory": "sdxl-inpainting", "license": "CreativeML Open RAIL++-M"}

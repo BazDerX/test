@@ -12,8 +12,10 @@ import '../widgets/object_mask_editor.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/room_progress_indicator.dart';
 import 'ai_processing_screen.dart';
+import 'room_removal_result_screen.dart';
 import '../services/project_store.dart';
 import 'placement_editor_screen.dart';
+import 'glb_placement_editor.dart';
 
 class AiInteriorScreen extends StatefulWidget {
   const AiInteriorScreen({super.key, required this.draft, this.api});
@@ -30,7 +32,22 @@ class _AiInteriorScreenState extends State<AiInteriorScreen> {
     text: widget.draft.preferences.prompt,
   );
   MaskTool _tool = MaskTool.brush;
+  String? _editingMaskId;
+  bool _editingExpanded = false;
+  double _brushWidth = 22;
+  bool get _editingExisting => _editingExpanded || _editingMaskId != null;
   bool _busy = true, _segmentation = false;
+  bool _ready = false, _removalAvailable = false, _removing = false;
+  bool _detection = false;
+  var _detections =
+      <({String category, double confidence, List<double> box})>[];
+  static const _furnitureNames = {
+    'sofa': 'Буйдан',
+    'table': 'Ширээ',
+    'chair': 'Сандал',
+    'bed': 'Ор',
+  };
+  String? _removalError;
   String? _status;
   Timer? _saveDelay;
   RoomDesignProject get _draft => widget.draft;
@@ -68,25 +85,34 @@ class _AiInteriorScreenState extends State<AiInteriorScreen> {
   }
 
   Future<void> _initialize() async {
+    if (!_busy) setState(() => _busy = true);
     try {
-      final codec = await ui.instantiateImageCodec(_draft.workingImage.bytes);
-      try {
-        final frame = await codec.getNextFrame();
-        _draft.width = frame.image.width;
-        _draft.height = frame.image.height;
-        frame.image.dispose();
-      } finally {
-        codec.dispose();
+      if (_draft.width <= 0 || _draft.height <= 0) {
+        final codec = await ui.instantiateImageCodec(_draft.workingImage.bytes);
+        try {
+          final frame = await codec.getNextFrame();
+          _draft.width = frame.image.width;
+          _draft.height = frame.image.height;
+          frame.image.dispose();
+        } finally {
+          codec.dispose();
+        }
       }
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      setState(() {});
       final health = await _api.health();
-      _segmentation = (health['capabilities'] as Map?)?['segmentation'] == true;
-      await _api.ensureUploaded(_draft);
+      await _api.prepareSource(_draft);
+      if (!mounted) return;
+      final capabilities = health['capabilities'] as Map?;
+      _ready = true;
+      _segmentation = capabilities?['segmentation'] == true;
+      _detection = capabilities?['detection'] == true;
+      _removalAvailable = capabilities?['removal'] == true;
       if (_segmentation) _tool = MaskTool.point;
       _status = _segmentation
           ? 'Объект дээр дарж эсвэл хүрээлж сонгоно уу.'
           : 'SAM 2 боломжгүй · Гараар маск зурах горим.';
-      await DesignDraftStore.save(_draft);
+      await _persist();
     } catch (error) {
       _status = error is AiApiException
           ? error.message
@@ -110,8 +136,32 @@ class _AiInteriorScreenState extends State<AiInteriorScreen> {
     }
   }
 
-  Future<void> _select({Offset? point, Rect? box}) async {
+  Future<void> _findFurniture() async {
     if (_busy) return;
+    setState(() {
+      _busy = true;
+      _detections.clear();
+    });
+    try {
+      final detections = await _api.detectFurniture(_draft);
+      if (!mounted) return;
+      setState(() => _detections = detections);
+      if (detections.isEmpty) {
+        _show(
+          const AiApiException(
+            'Тавилга илэрсэнгүй. Зураг дээр гараар сонгоно уу.',
+          ),
+        );
+      }
+    } catch (error) {
+      _show(error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _select({Offset? point, Rect? box}) async {
+    if (_busy || _editingExisting) return;
     setState(() => _busy = true);
     try {
       final mask = await _api.segment(
@@ -121,9 +171,9 @@ class _AiInteriorScreenState extends State<AiInteriorScreen> {
       );
       if (!mounted) return;
       setState(() => _draft.masks.add(mask));
-      await _persist();
       _editor.box = null;
       _editor.changed();
+      await _persist();
     } catch (error) {
       _show(error);
     } finally {
@@ -142,9 +192,18 @@ class _AiInteriorScreenState extends State<AiInteriorScreen> {
           _draft,
           data!.buffer.asUint8List(),
         );
-        if (mounted) setState(() => _draft.masks.add(selection));
+        if (!mounted) return;
+        setState(() {
+          if (_editingExpanded) {
+            _draft.masks.clear();
+            _draft.removalMargin = 0;
+          } else if (_editingMaskId != null) {
+            _draft.masks.removeWhere((mask) => mask.id == _editingMaskId);
+          }
+          _draft.masks.add(selection);
+          _clearMaskEdit();
+        });
         await _persist();
-        if (mounted) _editor.clear();
       } finally {
         mask.dispose();
       }
@@ -156,27 +215,63 @@ class _AiInteriorScreenState extends State<AiInteriorScreen> {
   }
 
   Future<void> _remove() async {
-    setState(() => _busy = true);
+    if (_busy) return;
+    if (_editor.strokes.isNotEmpty || _editor.baseMask != null) {
+      _show(const AiApiException('Гараар зурсан маскаа эхлээд батална уу.'));
+      return;
+    }
+    setState(() {
+      _busy = _removing = true;
+      _removalError = null;
+    });
     try {
       await _api.removeFurniture(_draft);
-      await DesignDraftStore.save(_draft);
+      await _persist();
+      if (!mounted) return;
       _editor.clear();
+      _detections.clear();
     } catch (error) {
-      _show(error);
+      if (mounted) {
+        setState(() {
+          _removalError = error is AiApiException
+              ? error.message
+              : 'Боловсруулсан зургийг нээж чадсангүй. Дахин оролдоно уу.';
+        });
+      }
+      return;
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _busy = _removing = false);
     }
+    if (mounted) await _showRemovalResult();
   }
 
-  Future<void> _correct(int index) async {
+  Future<void> _showRemovalResult() async {
+    final restart = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => RoomRemovalResultScreen(draft: _draft)),
+    );
+    if (mounted && restart == true) _undoRemoval();
+  }
+
+  void _clearMaskEdit() {
+    _editingMaskId = null;
+    _editingExpanded = false;
+    _editor.clear();
+  }
+
+  Future<void> _correct(SelectedObjectMask? selection) async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      final mask = _draft.masks[index];
-      await _editor.loadBase(await _api.imageBytes(mask.id));
+      final bytes = selection == null
+          ? await _api.previewRemovalMask(_draft)
+          : await _api.imageBytes(selection.id);
+      if (!mounted) return;
+      await _editor.loadBase(bytes);
       if (mounted) {
         setState(() {
-          _draft.masks.removeAt(index);
+          _editingMaskId = selection?.id;
+          _editingExpanded = selection == null;
           _tool = MaskTool.brush;
         });
       }
@@ -193,8 +288,10 @@ class _AiInteriorScreenState extends State<AiInteriorScreen> {
       _draft.workingImageId = _draft.sourceImageId;
       _draft.masks.clear();
       _draft.acceptedMaskIds.clear();
+      _detections.clear();
+      _removalError = null;
     });
-    _editor.clear();
+    _clearMaskEdit();
     DesignDraftStore.save(_draft).catchError((Object error) => _show(error));
   }
 
@@ -246,7 +343,8 @@ class _AiInteriorScreenState extends State<AiInteriorScreen> {
       ),
       const SizedBox(height: 10),
       const Text(
-        'Зураг дээрээс арилгах тавилгаа сонгоорой. Хана, цонхыг масканд бүү оруулаарай.',
+        'Том тавилгыг толгой, хүрээ, хөлтэй нь бүтнээр хүрээлж сонгоорой. '
+        'Шалны сүүдрийг шалгаад, хана, цонх болон бусад тавилгыг маскнаас хасаарай.',
         style: TextStyle(fontSize: 12, color: AppTheme.muted),
       ),
       const SizedBox(height: 12),
@@ -257,8 +355,13 @@ class _AiInteriorScreenState extends State<AiInteriorScreen> {
           height: _draft.height,
           controller: _editor,
           tool: _tool,
-          masks: _draft.masks,
-          enabled: !_busy,
+          masks: _editingExpanded
+              ? const []
+              : _draft.masks
+                    .where((mask) => mask.id != _editingMaskId)
+                    .toList(),
+          brushWidth: _brushWidth,
+          enabled: !_busy && _ready,
           onPoint: (point) => _select(point: point),
           onBox: (box) => _select(box: box),
         ),
@@ -269,9 +372,52 @@ class _AiInteriorScreenState extends State<AiInteriorScreen> {
           style: const TextStyle(fontSize: 11, color: AppTheme.muted),
         ),
       if (_busy)
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 12),
-          child: LinearProgressIndicator(),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Column(
+            children: [
+              const LinearProgressIndicator(),
+              Text(
+                _removing
+                    ? 'AI сонгосон тавилгыг арилгаж байна…'
+                    : !_ready
+                    ? 'Өрөөний зургийг серверт бэлдэж байна…'
+                    : 'Сонгосон хэсгийг боловсруулж байна…',
+              ),
+            ],
+          ),
+        ),
+      if (!_busy && (!_ready || !_removalAvailable || !_segmentation))
+        TextButton(
+          onPressed: _initialize,
+          child: const Text('Холболтыг дахин шалгах'),
+        ),
+      if (_ready && !_removalAvailable && !_busy)
+        const Text('Тавилга арилгах үйлчилгээ сервер дээр идэвхгүй байна.'),
+      if (_ready && _segmentation && _detection)
+        TextButton(
+          onPressed: _busy || _editingExisting ? null : _findFurniture,
+          child: const Text('Тавилга санал болгох'),
+        ),
+      if (_segmentation && _detection && _detections.isNotEmpty)
+        Wrap(
+          spacing: 6,
+          children: [
+            for (final (index, detection) in _detections.indexed)
+              ActionChip(
+                label: Text(
+                  '${_furnitureNames[detection.category] ?? detection.category} ${index + 1} · ${(100 * detection.confidence).round()}%',
+                ),
+                onPressed: _busy || _editingExisting
+                    ? null
+                    : () {
+                        final box = detection.box;
+                        _select(
+                          box: Rect.fromLTRB(box[0], box[1], box[2], box[3]),
+                        );
+                      },
+              ),
+          ],
         ),
       Wrap(
         spacing: 6,
@@ -287,7 +433,7 @@ class _AiInteriorScreenState extends State<AiInteriorScreen> {
                 selected: _tool == tool,
                 onSelected:
                     _busy ||
-                        (!_segmentation &&
+                        ((!_segmentation || _editingExisting) &&
                             (tool == MaskTool.point || tool == MaskTool.box))
                     ? null
                     : (_) => setState(() => _tool = tool),
@@ -295,11 +441,28 @@ class _AiInteriorScreenState extends State<AiInteriorScreen> {
             )
             .toList(),
       ),
-      if (_tool == MaskTool.brush || _tool == MaskTool.erase)
+      if (_tool == MaskTool.brush || _tool == MaskTool.erase) ...[
         Row(
           children: [
+            const Text('Бийрийн өргөн'),
+            Expanded(
+              child: Slider(
+                min: 6,
+                max: 42,
+                divisions: 18,
+                value: _brushWidth,
+                label: '${_brushWidth.round()}',
+                onChanged: _busy
+                    ? null
+                    : (value) => setState(() => _brushWidth = value),
+              ),
+            ),
+          ],
+        ),
+        Wrap(
+          children: [
             TextButton(
-              onPressed: _busy ? null : _acceptManual,
+              onPressed: _busy || !_ready ? null : _acceptManual,
               child: const Text('Маск батлах'),
             ),
             TextButton(
@@ -307,11 +470,12 @@ class _AiInteriorScreenState extends State<AiInteriorScreen> {
               child: const Text('Буцаах'),
             ),
             TextButton(
-              onPressed: _busy ? null : _editor.clear,
-              child: const Text('Цэвэрлэх'),
+              onPressed: _busy ? null : () => setState(_clearMaskEdit),
+              child: Text(_editingExisting ? 'Засварыг болих' : 'Цэвэрлэх'),
             ),
           ],
         ),
+      ],
       if (_draft.masks.isNotEmpty)
         Wrap(
           spacing: 6,
@@ -324,20 +488,59 @@ class _AiInteriorScreenState extends State<AiInteriorScreen> {
                     '${entry.value.manual ? 'Гар маск' : 'Объект'} ${entry.key + 1}',
                     style: const TextStyle(fontSize: 11),
                   ),
-                  onPressed: _busy ? null : () => _correct(entry.key),
-                  onDeleted: _busy
+                  onPressed: _busy || _editingExisting
+                      ? null
+                      : () => _correct(entry.value),
+                  onDeleted: _busy || _editingExisting
                       ? null
                       : () => setState(() => _draft.masks.removeAt(entry.key)),
                 ),
               )
               .toList(),
         ),
+      if (_draft.masks.isNotEmpty) ...[
+        const Text('Маскны тэлэлт · 1024 px өргөнд'),
+        Wrap(
+          spacing: 6,
+          children: [
+            for (final margin in [0, 8, 16, 24])
+              ChoiceChip(
+                label: Text('$margin px'),
+                selected: _draft.removalMargin == margin,
+                onSelected: _busy || _editingExisting
+                    ? null
+                    : (_) {
+                        setState(() => _draft.removalMargin = margin);
+                        unawaited(_persist());
+                      },
+              ),
+          ],
+        ),
+        if (_editingExpanded)
+          const Text(
+            'Эцсийн маск дээр бийрээр нэмж, баллуураар хасна. Батлахад тэлэлтийг дахин хийхгүй.',
+          )
+        else
+          TextButton(
+            onPressed: _busy || _editingExisting || _editor.strokes.isNotEmpty
+                ? null
+                : () => _correct(null),
+            child: const Text('Эцсийн маскыг харах, засах'),
+          ),
+      ],
       SizedBox(
         width: double.infinity,
         child: OutlinedButton.icon(
-          onPressed: _busy || _draft.masks.isEmpty ? null : _remove,
+          onPressed:
+              _busy || !_ready || !_removalAvailable || _draft.masks.isEmpty
+              ? null
+              : _remove,
           icon: const Icon(Icons.auto_fix_normal_outlined, size: 18),
-          label: Text('Сонгосон тавилгыг арилгах · ${_draft.masks.length}'),
+          label: Text(
+            _removalError == null
+                ? 'Сонгосон тавилгыг батлаад арилгах · ${_draft.masks.length}'
+                : 'Дахин оролдох',
+          ),
           style: OutlinedButton.styleFrom(
             minimumSize: const Size.fromHeight(52),
             backgroundColor: Colors.white,
@@ -348,6 +551,16 @@ class _AiInteriorScreenState extends State<AiInteriorScreen> {
           ),
         ),
       ),
+      if (_removalError != null && !_removing)
+        Text(
+          _removalError!,
+          style: TextStyle(color: Theme.of(context).colorScheme.error),
+        ),
+      if (_draft.cleaned)
+        TextButton(
+          onPressed: _busy ? null : _showRemovalResult,
+          child: const Text('Боловсруулсан зургийг харах'),
+        ),
       if (_draft.cleaned)
         TextButton.icon(
           onPressed: _busy ? null : _undoRemoval,
@@ -415,22 +628,14 @@ class _AiInteriorScreenState extends State<AiInteriorScreen> {
         label: 'Шинэ тохижуулалт үүсгэх',
         onPressed: _busy ? null : _generate,
       ),
-      if (!_api.configured)
-        TextButton(
-          onPressed: _busy
-              ? null
-              : () {
-                  setState(() => _busy = true);
-                  _initialize();
-                },
-          child: const Text('Холболтыг дахин шалгах'),
-        ),
       const SizedBox(height: 12),
       PrimaryButton(
         label: 'Тавилгыг гараар байрлуулах',
         secondary: true,
         onPressed: _busy
             ? null
+            : _draft.cleaned && supportsGlbPhotoEditor
+            ? _showRemovalResult
             : () async {
                 setState(() => _busy = true);
                 try {

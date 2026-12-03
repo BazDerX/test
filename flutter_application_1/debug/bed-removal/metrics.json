@@ -1,0 +1,146 @@
+[
+  {
+    "model": "big-lama",
+    "device": "cuda",
+    "fallback": null,
+    "inference_size": [
+      576,
+      405
+    ],
+    "unmasked_pixels_preserved": true,
+    "margin": 0,
+    "radius": 0,
+    "changed_inside": 57696,
+    "outside_exact": true,
+    "mask_pixels": 57704,
+    "seconds": 3.504,
+    "peak_allocated_mib": 317,
+    "peak_reserved_mib": 402
+  },
+  {
+    "model": "big-lama",
+    "device": "cuda",
+    "fallback": null,
+    "inference_size": [
+      576,
+      405
+    ],
+    "unmasked_pixels_preserved": true,
+    "margin": 8,
+    "radius": 9,
+    "changed_inside": 70010,
+    "outside_exact": true,
+    "mask_pixels": 70023,
+    "seconds": 3.103,
+    "peak_allocated_mib": 318,
+    "peak_reserved_mib": 402
+  },
+  {
+    "model": "big-lama",
+    "device": "cuda",
+    "fallback": null,
+    "inference_size": [
+      576,
+      405
+    ],
+    "unmasked_pixels_preserved": true,
+    "margin": 16,
+    "radius": 18,
+    "changed_inside": 81700,
+    "outside_exact": true,
+    "mask_pixels": 81747,
+    "seconds": 0.525,
+    "peak_allocated_mib": 318,
+    "peak_reserved_mib": 402
+  },
+  {
+    "model": "big-lama",
+    "device": "cuda",
+    "fallback": null,
+    "inference_size": [
+      576,
+      405
+    ],
+    "unmasked_pixels_preserved": true,
+    "margin": 24,
+    "radius": 27,
+    "changed_inside": 93248,
+    "outside_exact": true,
+    "mask_pixels": 93343,
+    "seconds": 0.504,
+    "peak_allocated_mib": 318,
+    "peak_reserved_mib": 402
+  },
+  {
+    "model": "big-lama",
+    "device": "cuda",
+    "fallback": null,
+    "inference_size": [
+      768,
+      540
+    ],
+    "unmasked_pixels_preserved": true,
+    "margin": 0,
+    "radius": 0,
+    "changed_inside": 57700,
+    "outside_exact": true,
+    "mask_pixels": 57704,
+    "seconds": 2.887,
+    "peak_allocated_mib": 409,
+    "peak_reserved_mib": 552
+  },
+  {
+    "model": "big-lama",
+    "device": "cuda",
+    "fallback": null,
+    "inference_size": [
+      768,
+      540
+    ],
+    "unmasked_pixels_preserved": true,
+    "margin": 8,
+    "radius": 9,
+    "changed_inside": 70003,
+    "outside_exact": true,
+    "mask_pixels": 70023,
+    "seconds": 3.254,
+    "peak_allocated_mib": 410,
+    "peak_reserved_mib": 552
+  },
+  {
+    "model": "big-lama",
+    "device": "cuda",
+    "fallback": null,
+    "inference_size": [
+      768,
+      540
+    ],
+    "unmasked_pixels_preserved": true,
+    "margin": 16,
+    "radius": 18,
+    "changed_inside": 81640,
+    "outside_exact": true,
+    "mask_pixels": 81747,
+    "seconds": 0.675,
+    "peak_allocated_mib": 410,
+    "peak_reserved_mib": 552
+  },
+  {
+    "model": "big-lama",
+    "device": "cuda",
+    "fallback": null,
+    "inference_size": [
+      768,
+      540
+    ],
+    "unmasked_pixels_preserved": true,
+    "margin": 24,
+    "radius": 27,
+    "changed_inside": 93197,
+    "outside_exact": true,
+    "mask_pixels": 93343,
+    "seconds": 0.681,
+    "peak_allocated_mib": 410,
+    "peak_reserved_mib": 552
+  }
+]

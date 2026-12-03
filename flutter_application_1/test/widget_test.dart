@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_application_1/main.dart';
@@ -6,6 +7,47 @@ import 'package:flutter_application_1/screens/home_screen.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  testWidgets(
+    'Furnish tab opens native AR directly and preserves the AI route',
+    (tester) async {
+      const channel = MethodChannel('sanaa/furniture_ar');
+      final calls = <MethodCall>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: const HomeScreen(),
+          routes: {
+            '/room-design': (_) => const Scaffold(body: Text('AI photo route')),
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Тохижуулах').last);
+      await tester.pumpAndSettle();
+
+      final ar = find.widgetWithText(FilledButton, 'AR');
+      await tester.ensureVisible(ar);
+      await tester.tap(ar);
+      await tester.pumpAndSettle();
+      expect(calls.single.method, 'open');
+      expect(calls.single.arguments, isNull);
+      expect(find.text('AI photo route'), findsNothing);
+
+      final ai = find.widgetWithText(FilledButton, 'AI');
+      await tester.ensureVisible(ai);
+      await tester.tap(ai);
+      await tester.pumpAndSettle();
+      expect(find.text('AI photo route'), findsOneWidget);
+      expect(calls, hasLength(1));
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
+  );
   testWidgets('Registration validates, accepts terms and greets the user', (
     tester,
   ) async {

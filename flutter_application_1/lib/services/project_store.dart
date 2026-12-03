@@ -8,6 +8,8 @@ import 'project_image_cleanup.dart'
     if (dart.library.io) 'project_image_cleanup_io.dart';
 import 'room_image_storage.dart'
     if (dart.library.io) 'room_image_storage_io.dart';
+import 'placement_image_storage.dart'
+    if (dart.library.js_interop) 'placement_image_storage_web.dart';
 
 class ProjectStore extends ChangeNotifier {
   static final instance = ProjectStore();
@@ -62,6 +64,23 @@ class ProjectStore extends ChangeNotifier {
   }
 
   Future<void> _cleanup(SavedDesignProject? old) async {
+    if (kIsWeb && old != null) {
+      for (final path in {old.previewPath, old.originalPath, old.emptyPath}) {
+        if (path == null ||
+            _items.any(
+              (p) =>
+                  [p.previewPath, p.originalPath, p.emptyPath].contains(path),
+            )) {
+          continue;
+        }
+        try {
+          await deletePlacementImage(path);
+        } catch (_) {
+          // The project was already committed.
+        }
+      }
+      return;
+    }
     final path = old?.previewPath;
     if (path == null || path == old?.originalPath || path == old?.emptyPath) {
       return;
@@ -84,6 +103,8 @@ class ProjectStore extends ChangeNotifier {
     }
     return null;
   }
+
+  static Future<void> deletePreview(String path) => removeOwnedPreview(path);
 
   static Future<String> storeImage(Uint8List bytes) async {
     if (kIsWeb) {

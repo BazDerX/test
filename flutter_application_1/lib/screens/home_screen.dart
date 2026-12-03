@@ -14,6 +14,7 @@ import '../widgets/furniture_cart_button.dart';
 import 'furniture_listing_screen.dart';
 import 'furniture_details_screen.dart';
 import 'profile_screen.dart';
+import 'furnish_options.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, this.initialTab = 0});
@@ -251,14 +252,6 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         const SizedBox(height: 24),
         if (_selected == 1) _products(),
-        if (_selected == 2) ...[
-          const Text('Өрөөний скан, AI болон AR боломжууд удахгүй нэмэгдэнэ.'),
-          const SizedBox(height: 20),
-          FilledButton(
-            onPressed: () => Navigator.pushNamed(context, '/room-design'),
-            child: const Text('Өрөөгөө тохижуулах'),
-          ),
-        ],
         if (_selected == 3) ...[
           FilledButton(
             onPressed: () => Navigator.push<void>(
@@ -303,6 +296,8 @@ class _HomeScreenState extends State<HomeScreen> {
           ? const ProjectsScreen(embedded: true)
           : _selected == 1
           ? FurnitureListingScreen(store: _furniture, embedded: true)
+          : _selected == 2
+          ? const FurnishOptions()
           : SafeArea(
               bottom: false,
               child: Center(

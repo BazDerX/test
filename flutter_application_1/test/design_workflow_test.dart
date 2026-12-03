@@ -96,6 +96,51 @@ void main() {
     },
   );
 
+  testWidgets('Dragging a SAM box on the photo takes priority over scrolling', (
+    tester,
+  ) async {
+    final room = await tester.runAsync(draft);
+    final controller = ObjectMaskEditorController();
+    addTearDown(controller.dispose);
+    Rect? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: Column(
+              children: [
+                SizedBox(
+                  width: 342,
+                  child: ObjectMaskEditor(
+                    image: room!.sourceImage,
+                    width: 340,
+                    height: 216,
+                    controller: controller,
+                    tool: MaskTool.box,
+                    masks: const [],
+                    onPoint: (_) {},
+                    onBox: (box) => selected = box,
+                  ),
+                ),
+                const SizedBox(height: 850),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    final editor = find.byType(ObjectMaskEditor);
+    final location = tester.getTopLeft(editor);
+    await tester.dragFrom(
+      location + const Offset(100, 50),
+      const Offset(50, 120),
+    );
+    await tester.pumpAndSettle();
+    expect(selected, isNotNull);
+    expect(selected!.height, closeTo(120 * 340 / 342, 1));
+    expect(tester.getTopLeft(editor), location);
+  });
+
   testWidgets('Manual brush mask uses image coordinates and supports erasing', (
     tester,
   ) async {
@@ -125,6 +170,95 @@ void main() {
     expect(red(0, 0), 0);
     controller.dispose();
   });
+
+  test(
+    'Upload and removal retry the image GET without repeating successful POSTs',
+    () async {
+      final room = await draft();
+      var uploads = 0, removals = 0, sourceDownloads = 0, resultDownloads = 0;
+      http.Response asset(String id, String kind) => http.Response(
+        jsonEncode({
+          'id': id,
+          'room_id': 'room',
+          'kind': kind,
+          'width': 340,
+          'height': 216,
+        }),
+        201,
+      );
+      final api = AiApiService(
+        baseUrl: 'http://127.0.0.1:8081',
+        token: 'test',
+        images: RoomImageService(store: (_, _, path) async => path),
+        client: MockClient((request) async {
+          expect(request.headers['Authorization'], 'Bearer test');
+          switch (request.url.path) {
+            case '/api/rooms':
+              uploads++;
+              expect(request.method, 'POST');
+              expect(
+                request.bodyBytes.length,
+                greaterThan(room.sourceImage.bytes.length),
+              );
+              return http.Response(
+                jsonEncode({
+                  'room_id': 'room',
+                  'image': jsonDecode(asset('source', 'source').body),
+                }),
+                201,
+              );
+            case '/api/images/source':
+              return ++sourceDownloads == 1
+                  ? http.Response('', 503)
+                  : http.Response.bytes(room.sourceImage.bytes, 200);
+            case '/api/remove-furniture':
+              removals++;
+              final body = jsonDecode(request.body) as Map;
+              expect(body['room_id'], 'room');
+              expect(body['image_id'], 'source');
+              expect(body['mask_ids'], ['mask']);
+              return asset('cleaned', 'cleaned');
+            case '/api/images/cleaned':
+              return ++resultDownloads == 1
+                  ? http.Response('', 503)
+                  : http.Response.bytes(room.sourceImage.bytes, 200);
+            default:
+              throw StateError('Unexpected endpoint ${request.url.path}');
+          }
+        }),
+      );
+      addTearDown(api.close);
+      await expectLater(
+        api.prepareSource(room),
+        throwsA(isA<AiApiException>()),
+      );
+      expect(room.roomId, 'room');
+      expect(room.sourceNormalized, isFalse);
+      await api.prepareSource(room);
+      expect(room.sourceNormalized, isTrue);
+      room.masks.add(
+        SelectedObjectMask(
+          id: 'mask',
+          overlay: room.sourceImage.bytes,
+          manual: false,
+        ),
+      );
+      await expectLater(
+        api.removeFurniture(room),
+        throwsA(isA<AiApiException>()),
+      );
+      expect(room.workingImageId, 'source');
+      expect(room.masks.single.id, 'mask');
+      await api.removeFurniture(room);
+      expect(room.workingImageId, 'cleaned');
+      expect(room.masks, isEmpty);
+      expect(room.acceptedMaskIds, ['mask']);
+      expect(
+        (uploads, removals, sourceDownloads, resultDownloads),
+        (1, 1, 2, 2),
+      );
+    },
+  );
 
   testWidgets('Confirmation shows actual room and neutral quality guidance', (
     tester,

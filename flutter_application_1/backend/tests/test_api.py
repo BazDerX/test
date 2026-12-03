@@ -2,8 +2,9 @@ import hashlib
 import io
 import json
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from app.main import create_app
 from app.core.config import Settings
 
@@ -35,6 +36,50 @@ def test_health_is_honest_and_does_not_need_auth(api):
     assert result['status'] == 'ok'
     assert result['capabilities']['generation'] is False
     assert result['capabilities']['inference_verified'] is False
+
+
+@pytest.mark.parametrize('path, method', [('/health', 'GET'), ('/api/rooms', 'POST')])
+@pytest.mark.parametrize('origin', ['http://localhost:62000', 'http://127.0.0.1:50321'])
+def test_development_preflight_without_token(tmp_path, path, method, origin):
+    settings = Settings(data_dir=tmp_path, api_tokens='test-owner',
+                        cors_allow_loopback=True, _env_file=None)
+    with TestClient(create_app(settings)) as client:
+        response = client.options(path, headers={
+            'Origin': origin,
+            'Access-Control-Request-Method': method,
+            'Access-Control-Request-Headers': 'authorization,content-type',
+        })
+        assert response.status_code == 200
+        assert response.headers['access-control-allow-origin'] == origin
+        if path == '/api/rooms':
+            response = client.post(path, headers={'Origin': origin},
+                                   files={'file': ('room.png', png(), 'image/png')})
+            assert response.status_code == 401
+            assert response.headers['access-control-allow-origin'] == origin
+
+
+@pytest.mark.parametrize('allow_loopback, origin, status', [
+    (False, 'http://localhost:62000', 400),
+    (False, 'https://app.example.test', 200),
+    (True, 'http://localhost.example.test:62000', 400),
+    (True, 'http://127.0.0.1.example.test:62000', 400),
+    (True, 'https://unlisted.example.test', 400),
+])
+def test_cors_restricts_origins(tmp_path, allow_loopback, origin, status):
+    settings = Settings(data_dir=tmp_path, api_tokens='test-owner',
+                        cors_origins=' https://app.example.test , ',
+                        cors_allow_loopback=allow_loopback, _env_file=None)
+    with TestClient(create_app(settings)) as client:
+        response = client.options('/health', headers={
+            'Origin': origin, 'Access-Control-Request-Method': 'GET',
+        })
+        assert response.status_code == status
+        assert response.headers.get('access-control-allow-origin') == (origin if status == 200 else None)
+
+
+def test_cors_rejects_wildcard_configuration():
+    with pytest.raises(ValidationError, match='explicit origins'):
+        Settings(cors_origins='https://app.example.test, * ', _env_file=None)
 
 
 def test_upload_decodes_and_strips_metadata(api):
@@ -83,6 +128,31 @@ def test_empty_and_wrong_size_masks_rejected(api):
     fields = {'room_id': room['room_id'], 'image_id': room['image']['id']}
     assert client.post('/api/masks', data=fields, files={'file': ('mask.png', png(value=0, mode='L'))}).status_code == 422
     assert client.post('/api/masks', data=fields, files={'file': ('mask.png', png(size=(2, 2), value=255, mode='L'))}).status_code == 422
+
+
+def test_removal_mask_preview_uses_normalized_round_margin(api):
+    client, _, _ = api
+    size = (512, 128)
+    room = client.post('/api/rooms', files={'file': ('room.png', png(size))}).json()
+    source = {'room_id': room['room_id'], 'image_id': room['image']['id']}
+    mask = Image.new('L', size)
+    ImageDraw.Draw(mask).point((100, 60), fill=255)
+    stream = io.BytesIO()
+    mask.save(stream, 'PNG')
+    mask_id = client.post('/api/masks', data=source, files={
+        'file': ('mask.png', stream.getvalue()),
+    }).json()['id']
+    request = {**source, 'mask_ids': [mask_id]}
+    preview = client.post('/api/masks/preview', json={**request, 'dilation_at_1024': 16})
+    assert preview.status_code == 200
+    result = Image.open(io.BytesIO(preview.content))
+    assert result.size == size
+    assert result.getbbox() == (92, 52, 109, 69)
+    assert result.getpixel((92, 52)) == 0
+    exact = client.post('/api/masks/preview', json={**request, 'dilation_at_1024': 0})
+    assert Image.open(io.BytesIO(exact.content)).tobytes() == mask.tobytes()
+    legacy = client.post('/api/masks/preview', json={**request, 'dilation': 8})
+    assert Image.open(io.BytesIO(legacy.content)).getpixel((92, 52)) == 255
 
 
 def test_segmentation_unavailable_is_not_a_rectangle(api):

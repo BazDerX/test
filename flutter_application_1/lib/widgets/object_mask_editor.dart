@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 
 import '../models/room_design_project.dart';
 import '../services/room_image_service.dart';
@@ -41,6 +42,7 @@ class ObjectMaskEditorController extends ChangeNotifier {
   final List<MaskStroke> strokes = [];
   Rect? box;
   Size imageSize = Size.zero;
+  bool _disposed = false;
   void clear() {
     baseMask?.dispose();
     baseMask = null;
@@ -61,6 +63,10 @@ class ObjectMaskEditorController extends ChangeNotifier {
     final codec = await ui.instantiateImageCodec(Uint8List.fromList(png));
     try {
       final frame = await codec.getNextFrame();
+      if (_disposed) {
+        frame.image.dispose();
+        return;
+      }
       baseMask = frame.image;
       imageSize = Size(
         frame.image.width.toDouble(),
@@ -74,6 +80,7 @@ class ObjectMaskEditorController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     baseMask?.dispose();
     super.dispose();
   }
@@ -109,6 +116,7 @@ class ObjectMaskEditor extends StatefulWidget {
     required this.onPoint,
     required this.onBox,
     this.enabled = true,
+    this.brushWidth = 22,
   });
   final RoomImage image;
   final int width, height;
@@ -118,6 +126,7 @@ class ObjectMaskEditor extends StatefulWidget {
   final ValueChanged<Offset> onPoint;
   final ValueChanged<Rect> onBox;
   final bool enabled;
+  final double brushWidth;
   @override
   State<ObjectMaskEditor> createState() => _ObjectMaskEditorState();
 }
@@ -127,7 +136,7 @@ class _ObjectMaskEditorState extends State<ObjectMaskEditor> {
   MaskStroke? _stroke;
   @override
   Widget build(BuildContext context) => AspectRatio(
-    aspectRatio: 342 / 260,
+    aspectRatio: widget.width / widget.height,
     child: ClipRRect(
       borderRadius: BorderRadius.circular(16),
       child: LayoutBuilder(
@@ -145,81 +154,109 @@ class _ObjectMaskEditorState extends State<ObjectMaskEditor> {
                       widget.onPoint(transform.toImage(event.localPosition));
                     }
                   },
-            onPanStart: !widget.enabled || widget.tool == MaskTool.point
-                ? null
-                : (event) {
-                    final point = transform.toImage(event.localPosition);
-                    if (widget.tool == MaskTool.box) {
-                      _start = point;
-                    } else {
-                      _stroke = MaskStroke(
-                        erase: widget.tool == MaskTool.erase,
-                        width:
-                            22 *
-                            transform.source.width /
-                            transform.destination.width,
-                        points: [point],
-                      );
-                      widget.controller.strokes.add(_stroke!);
-                    }
-                    widget.controller.changed();
-                  },
-            onPanUpdate: !widget.enabled || widget.tool == MaskTool.point
-                ? null
-                : (event) {
-                    final point = transform.toImage(event.localPosition);
-                    if (widget.tool == MaskTool.box && _start != null) {
-                      widget.controller.box = Rect.fromPoints(_start!, point);
-                    } else {
-                      _stroke?.points.add(point);
-                    }
-                    widget.controller.changed();
-                  },
-            onPanEnd: !widget.enabled
-                ? null
-                : (_) {
-                    final box = widget.controller.box;
-                    if (widget.tool == MaskTool.box &&
-                        box != null &&
-                        box.width > 2 &&
-                        box.height > 2) {
-                      widget.onBox(box);
-                    }
-                    _stroke = null;
-                    _start = null;
-                  },
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Image.memory(
-                  widget.image.bytes,
-                  fit: BoxFit.cover,
-                  cacheWidth: 1600,
-                ),
-                ...widget.masks.map(
-                  (mask) => IgnorePointer(
-                    child: Image.memory(
-                      mask.overlay,
-                      fit: BoxFit.cover,
-                      gaplessPlayback: true,
+            child: RawGestureDetector(
+              gestures: {
+                if (widget.enabled && widget.tool != MaskTool.point)
+                  _MaskDragRecognizer:
+                      GestureRecognizerFactoryWithHandlers<_MaskDragRecognizer>(
+                        _MaskDragRecognizer.new,
+                        (recognizer) => recognizer
+                          ..dragStartBehavior = DragStartBehavior.down
+                          ..onStart = (event) {
+                            final point = transform.toImage(
+                              event.localPosition,
+                            );
+                            if (widget.tool == MaskTool.box) {
+                              _start = point;
+                            } else {
+                              _stroke = MaskStroke(
+                                erase: widget.tool == MaskTool.erase,
+                                width:
+                                    widget.brushWidth *
+                                    transform.source.width /
+                                    transform.destination.width,
+                                points: [point],
+                              );
+                              widget.controller.strokes.add(_stroke!);
+                            }
+                            widget.controller.changed();
+                          }
+                          ..onUpdate = (event) {
+                            final point = transform.toImage(
+                              event.localPosition,
+                            );
+                            if (widget.tool == MaskTool.box && _start != null) {
+                              widget.controller.box = Rect.fromPoints(
+                                _start!,
+                                point,
+                              );
+                            } else {
+                              _stroke?.points.add(point);
+                            }
+                            widget.controller.changed();
+                          }
+                          ..onEnd = (_) {
+                            final box = widget.controller.box;
+                            if (widget.tool == MaskTool.box &&
+                                box != null &&
+                                box.width > 2 &&
+                                box.height > 2) {
+                              widget.onBox(box);
+                            }
+                            _stroke = null;
+                            _start = null;
+                          }
+                          ..onCancel = () {
+                            _stroke = null;
+                            _start = null;
+                          },
+                      ),
+              },
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Image.memory(
+                    widget.image.bytes,
+                    fit: BoxFit.cover,
+                    cacheWidth: 1600,
+                  ),
+                  ...widget.masks.map(
+                    (mask) => IgnorePointer(
+                      child: Image.memory(
+                        mask.overlay,
+                        fit: BoxFit.cover,
+                        gaplessPlayback: true,
+                      ),
                     ),
                   ),
-                ),
-                AnimatedBuilder(
-                  animation: widget.controller,
-                  builder: (_, _) => IgnorePointer(
-                    child: CustomPaint(
-                      painter: _ManualMaskPainter(widget.controller, transform),
+                  AnimatedBuilder(
+                    animation: widget.controller,
+                    builder: (_, _) => IgnorePointer(
+                      child: CustomPaint(
+                        painter: _ManualMaskPainter(
+                          widget.controller,
+                          transform,
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           );
         },
       ),
     ),
   );
+}
+
+// Drawing starts on the photo while scrolling remains available around it.
+class _MaskDragRecognizer extends PanGestureRecognizer {
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    resolve(GestureDisposition.accepted);
+  }
 }
 
 void _drawStrokes(

@@ -20,13 +20,19 @@ class AiApiException implements Exception {
 }
 
 class AiApiService {
-  AiApiService({http.Client? client, String? baseUrl, String? token})
-    : _client = client ?? http.Client(),
-      baseUrl = (baseUrl ?? const String.fromEnvironment('SANAA_API_URL'))
-          .replaceAll(RegExp(r'/$'), ''),
-      token = token ?? const String.fromEnvironment('SANAA_API_TOKEN');
+  AiApiService({
+    http.Client? client,
+    String? baseUrl,
+    String? token,
+    RoomImageService? images,
+  }) : _client = client ?? http.Client(),
+       _images = images ?? RoomImageService.instance,
+       baseUrl = (baseUrl ?? const String.fromEnvironment('SANAA_API_URL'))
+           .replaceAll(RegExp(r'/$'), ''),
+       token = token ?? const String.fromEnvironment('SANAA_API_TOKEN');
   static final instance = AiApiService();
   final http.Client _client;
+  final RoomImageService _images;
   final String baseUrl, token;
   bool get configured => baseUrl.isNotEmpty && token.isNotEmpty;
   Map<String, String> get headers => {'Authorization': 'Bearer $token'};
@@ -82,13 +88,17 @@ class AiApiService {
 
   Future<Map<String, dynamic>> _json(
     String method,
-    String path, [
+    String path, {
     Map<String, dynamic>? body,
-  ]) async {
+    Duration timeout = const Duration(seconds: 45),
+  }) async {
     final request = http.Request(method, _uri(path))
       ..headers.addAll({...headers, 'Content-Type': 'application/json'});
     if (body != null) request.body = jsonEncode(body);
-    final response = await _send(request);
+    return _decode(await _send(request, timeout: timeout));
+  }
+
+  Map<String, dynamic> _decode(http.Response response) {
     try {
       return Map<String, dynamic>.from(
         jsonDecode(utf8.decode(response.bodyBytes)) as Map,
@@ -111,13 +121,34 @@ class AiApiService {
         ),
       );
     final response = await _send(request);
-    final json = jsonDecode(utf8.decode(response.bodyBytes)) as Map;
-    final image = json['image'] as Map;
-    draft.roomId = json['room_id'] as String;
-    draft.sourceImageId = image['id'] as String;
-    draft.workingImageId = draft.sourceImageId;
-    draft.width = image['width'] as int;
-    draft.height = image['height'] as int;
+    final json = _decode(response);
+    final image = json['image'];
+    if (json['room_id'] case final String roomId when roomId.isNotEmpty) {
+      if (image
+          case {
+            'id': final String id,
+            'width': final int width,
+            'height': final int height,
+          }
+          when id.isNotEmpty && width > 0 && height > 0) {
+        draft.roomId = roomId;
+        draft.sourceImageId = draft.workingImageId = id;
+        draft.width = width;
+        draft.height = height;
+        return;
+      }
+    }
+    throw const AiApiException('Сервер зургийн мэдээллийг буруу буцаалаа.');
+  }
+
+  Future<void> prepareSource(RoomDesignProject draft) async {
+    await ensureUploaded(draft);
+    if (draft.sourceNormalized) return;
+    final id = draft.sourceImageId!;
+    final source = await storedImage(id);
+    draft.sourceImage = source;
+    if (draft.workingImageId == id) draft.workingImage = source;
+    draft.sourceNormalized = true;
   }
 
   Future<Uint8List> imageBytes(String id, {bool overlay = false}) async {
@@ -128,8 +159,13 @@ class AiApiService {
     return (await _send(request)).bodyBytes;
   }
 
-  Future<RoomImage> storedImage(String id) async =>
-      _saveReceived(await imageBytes(id), id);
+  Future<RoomImage> storedImage(String id) async {
+    final bytes = await imageBytes(id);
+    return _images.importImage(
+      XFile.fromData(bytes, name: '$id.png', path: '$id.png'),
+      fromServer: true,
+    );
+  }
 
   Future<SelectedObjectMask> segment(
     RoomDesignProject draft, {
@@ -137,18 +173,43 @@ class AiApiService {
     List<double>? box,
   }) async {
     await ensureUploaded(draft);
-    final json = await _json('POST', '/api/segment', {
-      'room_id': draft.roomId,
-      'image_id': draft.workingImageId,
-      'point': ?point,
-      'box': ?box,
-    });
+    final json = await _json(
+      'POST',
+      '/api/segment',
+      body: {
+        'room_id': draft.roomId,
+        'image_id': draft.workingImageId,
+        'point': ?point,
+        'box': ?box,
+      },
+      timeout: const Duration(minutes: 3),
+    );
     final id = json['id'] as String;
     return SelectedObjectMask(
       id: id,
       overlay: await imageBytes(id, overlay: true),
       manual: false,
     );
+  }
+
+  Future<List<({String category, double confidence, List<double> box})>>
+  detectFurniture(RoomDesignProject draft) async {
+    await ensureUploaded(draft);
+    final result = await _json(
+      'POST',
+      '/api/detect-furniture',
+      body: {'room_id': draft.roomId, 'image_id': draft.workingImageId},
+    );
+    return [
+      for (final item in result['detections'] as List)
+        (
+          category: item['category'] as String,
+          confidence: (item['confidence'] as num).toDouble(),
+          box: (item['box'] as List)
+              .map((value) => (value as num).toDouble())
+              .toList(),
+        ),
+    ];
   }
 
   Future<SelectedObjectMask> uploadMask(
@@ -165,8 +226,7 @@ class AiApiService {
       ..files.add(
         http.MultipartFile.fromBytes('file', png, filename: 'mask.png'),
       );
-    final json =
-        jsonDecode(utf8.decode((await _send(request)).bodyBytes)) as Map;
+    final json = _decode(await _send(request));
     final id = json['id'] as String;
     return SelectedObjectMask(
       id: id,
@@ -175,51 +235,86 @@ class AiApiService {
     );
   }
 
+  final _pendingRemoval = Expando<(String, String)>('pending removal');
+
+  Map<String, Object?> _removalMaskRequest(RoomDesignProject draft) => {
+    'room_id': draft.roomId,
+    'image_id': draft.workingImageId,
+    'mask_ids': draft.masks.map((mask) => mask.id).toList(),
+    'dilation_at_1024': draft.removalMargin,
+  };
+
+  Future<Uint8List> previewRemovalMask(RoomDesignProject draft) async {
+    final request = http.Request('POST', _uri('/api/masks/preview'))
+      ..headers.addAll(headers)
+      ..headers['Content-Type'] = 'application/json'
+      ..body = jsonEncode(_removalMaskRequest(draft));
+    final result = await _send(request);
+    if (result.statusCode != 200) _decode(result);
+    return result.bodyBytes;
+  }
+
   Future<void> removeFurniture(RoomDesignProject draft) async {
     if (draft.masks.isEmpty) {
       throw const AiApiException('Арилгах хэсгээ сонгоно уу.');
     }
-    final json = await _jsonLong('/api/remove-furniture', {
-      'room_id': draft.roomId,
-      'image_id': draft.workingImageId,
-      'mask_ids': draft.masks.map((m) => m.id).toList(),
+    final maskIds = draft.masks.map((m) => m.id).toList();
+    final request = {
+      ..._removalMaskRequest(draft),
       'seed': draft.preferences.seed,
-    });
-    final id = json['id'] as String;
-    final bytes = await imageBytes(id);
-    draft.acceptedMaskIds.addAll(draft.masks.map((m) => m.id));
+    };
+    final key = jsonEncode(request);
+    final pending = _pendingRemoval[draft];
+    late final String id;
+    if (pending != null && pending.$1 == key) {
+      id = pending.$2;
+    } else {
+      final json = await _json(
+        'POST',
+        '/api/remove-furniture',
+        body: request,
+        timeout: const Duration(minutes: 15),
+      );
+      if (json
+          case {
+            'id': final String outputId,
+            'kind': 'cleaned',
+            'room_id': final String roomId,
+            'width': final int width,
+            'height': final int height,
+          }
+          when outputId.isNotEmpty &&
+              roomId == draft.roomId &&
+              width == draft.width &&
+              height == draft.height) {
+        id = outputId;
+        _pendingRemoval[draft] = (key, id);
+      } else {
+        throw const AiApiException(
+          'Сервер боловсруулсан зургийн мэдээллийг буруу буцаалаа.',
+        );
+      }
+    }
+    final image = await storedImage(id);
+    draft.acceptedMaskIds.addAll(maskIds);
     draft.workingImageId = id;
-    draft.workingImage = await _saveReceived(bytes, id);
+    draft.workingImage = image;
     draft.masks.clear();
-  }
-
-  Future<Map<String, dynamic>> _jsonLong(
-    String path,
-    Map<String, dynamic> body,
-  ) async {
-    final request = http.Request('POST', _uri(path))
-      ..headers.addAll({...headers, 'Content-Type': 'application/json'})
-      ..body = jsonEncode(body);
-    return Map<String, dynamic>.from(
-      jsonDecode(
-        utf8.decode(
-          (await _send(
-            request,
-            timeout: const Duration(minutes: 15),
-          )).bodyBytes,
-        ),
-      ) as Map,
-    );
+    _pendingRemoval[draft] = null;
   }
 
   Future<AiGenerationJob> generate(RoomDesignProject draft) async {
     await ensureUploaded(draft);
-    final result = await _json('POST', '/api/generate', {
-      ...draft.preferences.toJson(),
-      'room_id': draft.roomId,
-      'image_id': draft.workingImageId,
-      'mask_ids': draft.masks.map((m) => m.id).toList(),
-    });
+    final result = await _json(
+      'POST',
+      '/api/generate',
+      body: {
+        ...draft.preferences.toJson(),
+        'room_id': draft.roomId,
+        'image_id': draft.workingImageId,
+        'mask_ids': draft.masks.map((m) => m.id).toList(),
+      },
+    );
     return AiGenerationJob.fromJson(result);
   }
 
@@ -231,7 +326,11 @@ class AiApiService {
 
   Future<SavedDesignProject> saveProject(String jobId, String name) async =>
       SavedDesignProject.fromJson(
-        await _json('POST', '/api/projects', {'job_id': jobId, 'name': name}),
+        await _json(
+          'POST',
+          '/api/projects',
+          body: {'job_id': jobId, 'name': name},
+        ),
       );
   Future<List<SavedDesignProject>> projects() async =>
       ((await _json('GET', '/api/projects'))['projects'] as List)
@@ -243,8 +342,3 @@ class AiApiService {
           .toList();
   void close() => _client.close();
 }
-
-Future<RoomImage> _saveReceived(Uint8List bytes, String id) async =>
-    RoomImageService.instance.importImage(
-      XFile.fromData(bytes, name: '$id.png', path: '$id.png'),
-    );

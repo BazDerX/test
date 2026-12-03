@@ -1,0 +1,22 @@
+{
+  "guarded": {
+    "model": "big-lama",
+    "device": "cuda",
+    "fallback": null,
+    "inference_size": [
+      768,
+      540
+    ],
+    "unmasked_pixels_preserved": true
+  },
+  "forced_oom": {
+    "model": "big-lama",
+    "device": "cpu",
+    "fallback": "cuda_out_of_memory",
+    "inference_size": [
+      768,
+      540
+    ],
+    "unmasked_pixels_preserved": true
+  }
+}

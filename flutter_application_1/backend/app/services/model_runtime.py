@@ -17,9 +17,13 @@ class ModelRuntime:
         cfg = self.settings
         torch = importlib.util.find_spec('torch') is not None
         diffusion = torch and importlib.util.find_spec('diffusers') is not None
+        removal_ready = (
+            torch and cfg.lama_checkpoint.is_file() if cfg.removal_backend == 'lama'
+            else diffusion and Path(cfg.inpaint_model, 'model_index.json').is_file()
+        )
         return dict(
             segmentation=cfg.segmentation_enabled and torch and importlib.util.find_spec('sam2') is not None and Path(cfg.sam_checkpoint).is_file(),
-            removal=cfg.removal_enabled and diffusion and Path(cfg.inpaint_model, 'model_index.json').is_file(),
+            removal=cfg.removal_enabled and removal_ready,
             generation=cfg.generation_enabled and diffusion and Path(cfg.base_model, 'model_index.json').is_file() and Path(cfg.controlnet_model, 'config.json').is_file(),
             speech=False, inference_verified=False,
         )
@@ -45,17 +49,10 @@ class ModelRuntime:
     def get_pipeline(self, kind):
         self.require('generation' if kind == 'generation' else 'removal')
         device, dtype = self.diffusion_device()
-        if self.predictor is not None and self.settings.sam_device != 'cpu':
-            self.predictor.model.to('cpu')
-            self.predictor = None
+        self.offload_sam()
         if self.pipeline_kind == kind:
             return self.pipeline
-        self.pipeline = None
-        self.pipeline_kind = None
-        gc.collect()
-        import torch
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
+        self.release_diffusion()
         if kind == 'generation':
             from diffusers import ControlNetModel, StableDiffusionXLControlNetImg2ImgPipeline
             control = ControlNetModel.from_pretrained(self.settings.controlnet_model, torch_dtype=dtype, local_files_only=True, use_safetensors=True)
@@ -71,3 +68,18 @@ class ModelRuntime:
             pipeline.to('cpu')
         self.pipeline, self.pipeline_kind = pipeline, kind
         return pipeline
+
+    def offload_sam(self):
+        if self.predictor is not None and self.predictor.device.type == 'cuda':
+            import torch
+            self.predictor.reset_predictor()
+            self.predictor.model.to('cpu')
+            torch.cuda.empty_cache()
+
+    def release_diffusion(self):
+        if self.pipeline is not None:
+            import torch
+            self.pipeline = self.pipeline_kind = None
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()

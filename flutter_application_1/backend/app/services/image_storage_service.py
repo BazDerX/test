@@ -57,7 +57,7 @@ class ImageStorageService:
         room = self.db.get(room_id, owner, 'room')
         return self.load(image_id or room['image_id'], owner, room_id, {'source', 'cleaned'})
 
-    def combine_masks(self, room_id, owner, image_record, mask_ids, dilation=0):
+    def combine_masks(self, room_id, owner, image_record, mask_ids, dilation=0, *, rounded=False):
         combined = np.zeros((image_record['height'], image_record['width']), dtype=np.uint8)
         for mask_id in mask_ids:
             record, image = self.load(mask_id, owner, room_id, {'mask'})
@@ -67,7 +67,9 @@ class ImageStorageService:
         if not combined.any():
             raise ServiceError(422, 'empty_mask', 'Арилгах хэсгээ сонгоно уу.')
         if dilation:
-            combined = cv2.dilate(combined, np.ones((dilation * 2 + 1, dilation * 2 + 1), np.uint8))
+            diameter = dilation * 2 + 1
+            shape = cv2.MORPH_ELLIPSE if rounded else cv2.MORPH_RECT
+            combined = cv2.dilate(combined, cv2.getStructuringElement(shape, (diameter, diameter)))
         return Image.fromarray(combined)
 
     @staticmethod

@@ -1,4 +1,5 @@
 from PIL import Image
+from .lama_inpainting import LamaInpainting
 
 
 def inference_size(image, side):
@@ -9,9 +10,16 @@ def inference_size(image, side):
 class FurnitureRemovalService:
     def __init__(self, runtime):
         self.runtime = runtime
+        self.lama = LamaInpainting(runtime.settings)
 
     def remove(self, image, mask, seed):
         with self.runtime.lock:
+            if self.runtime.settings.removal_backend == 'lama':
+                self.runtime.require('removal')
+                if self.runtime.settings.lama_device == 'cuda':
+                    self.runtime.offload_sam()
+                    self.runtime.release_diffusion()
+                return self.lama.inpaint(image, mask)
             pipeline = self.runtime.get_pipeline('removal')
             import torch
             size = inference_size(image, self.runtime.settings.image_side)

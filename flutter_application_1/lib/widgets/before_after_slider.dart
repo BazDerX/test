@@ -7,8 +7,10 @@ class BeforeAfterSlider extends StatefulWidget {
     super.key,
     required this.before,
     required this.after,
+    this.fit = BoxFit.cover,
   });
   final Uint8List before, after;
+  final BoxFit fit;
   @override
   State<BeforeAfterSlider> createState() => _BeforeAfterSliderState();
 }
@@ -35,10 +37,10 @@ class _BeforeAfterSliderState extends State<BeforeAfterSlider> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  Image.memory(widget.after, fit: BoxFit.cover),
+                  Image.memory(widget.after, fit: widget.fit),
                   ClipRect(
                     clipper: _ComparisonClipper(_position),
-                    child: Image.memory(widget.before, fit: BoxFit.cover),
+                    child: Image.memory(widget.before, fit: widget.fit),
                   ),
                   Positioned(
                     left: constraints.maxWidth * _position - 1,

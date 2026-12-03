@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../models/room_design_project.dart';
@@ -9,6 +10,7 @@ import '../widgets/primary_button.dart';
 import '../widgets/room_image_preview.dart';
 import '../widgets/room_progress_indicator.dart';
 import '../theme/app_theme.dart';
+import 'ai_interior_screen.dart';
 import 'room_scan_screen.dart';
 import 'style_selection_screen.dart';
 
@@ -104,15 +106,30 @@ class _RoomConfirmationScreenState extends State<RoomConfirmationScreen> {
     }
   }
 
-  Future<void> _continue() async {
+  Future<void> _continue({bool removeFurniture = false}) async {
     setState(() => _busy = true);
     try {
-      await DesignDraftStore.save(_draft);
+      try {
+        await DesignDraftStore.save(_draft);
+      } catch (_) {
+        if (!kIsWeb || !removeFurniture) rethrow;
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Хөтөч нооргийг хадгалж чадсангүй. Энэ таб дээр зургаа үргэлжлүүлэн засаж болно.',
+              ),
+            ),
+          );
+        }
+      }
       if (mounted) {
         await Navigator.push<void>(
           context,
           MaterialPageRoute(
-            builder: (_) => StyleSelectionScreen(draft: _draft),
+            builder: (_) => removeFurniture
+                ? AiInteriorScreen(draft: _draft)
+                : StyleSelectionScreen(draft: _draft),
           ),
         );
       }
@@ -224,6 +241,14 @@ class _RoomConfirmationScreenState extends State<RoomConfirmationScreen> {
       PrimaryButton(
         label: 'Үргэлжлүүлэх',
         onPressed: _busy || _error != null ? null : _continue,
+      ),
+      const SizedBox(height: 12),
+      PrimaryButton(
+        label: 'AI-аар тавилга арилгах',
+        secondary: true,
+        onPressed: _busy || _error != null
+            ? null
+            : () => _continue(removeFurniture: true),
       ),
     ],
   );

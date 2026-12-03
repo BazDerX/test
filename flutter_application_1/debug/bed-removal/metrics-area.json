@@ -1,0 +1,288 @@
+[
+  {
+    "case": "box08",
+    "side": 576,
+    "mask_pixels": 117336,
+    "outside_exact": true,
+    "seconds": 2.378,
+    "peak_allocated_mib": 465,
+    "model": "big-lama",
+    "device": "cuda",
+    "fallback": null,
+    "inference_size": [
+      576,
+      405
+    ],
+    "unmasked_pixels_preserved": true,
+    "source_image_id": "ab61e163a2f141ab99b17222ba7505f7",
+    "mask_ids": [
+      "15cde46c6b39435d831228ac5fb75cb3"
+    ],
+    "dilation": 9,
+    "dilation_at_1024": 8
+  },
+  {
+    "case": "box16",
+    "side": 576,
+    "mask_pixels": 134211,
+    "outside_exact": true,
+    "seconds": 3.924,
+    "peak_allocated_mib": 466,
+    "model": "big-lama",
+    "device": "cuda",
+    "fallback": null,
+    "inference_size": [
+      576,
+      405
+    ],
+    "unmasked_pixels_preserved": true,
+    "source_image_id": "ab61e163a2f141ab99b17222ba7505f7",
+    "mask_ids": [
+      "15cde46c6b39435d831228ac5fb75cb3"
+    ],
+    "dilation": 18,
+    "dilation_at_1024": 16
+  },
+  {
+    "case": "box24",
+    "side": 576,
+    "mask_pixels": 147742,
+    "outside_exact": true,
+    "seconds": 0.743,
+    "peak_allocated_mib": 466,
+    "model": "big-lama",
+    "device": "cuda",
+    "fallback": null,
+    "inference_size": [
+      576,
+      405
+    ],
+    "unmasked_pixels_preserved": true,
+    "source_image_id": "ab61e163a2f141ab99b17222ba7505f7",
+    "mask_ids": [
+      "15cde46c6b39435d831228ac5fb75cb3"
+    ],
+    "dilation": 27,
+    "dilation_at_1024": 24
+  },
+  {
+    "case": "manual00",
+    "side": 576,
+    "mask_pixels": 128317,
+    "outside_exact": true,
+    "seconds": 0.731,
+    "peak_allocated_mib": 466,
+    "model": "big-lama",
+    "device": "cuda",
+    "fallback": null,
+    "inference_size": [
+      576,
+      405
+    ],
+    "unmasked_pixels_preserved": true,
+    "source_image_id": "ab61e163a2f141ab99b17222ba7505f7",
+    "mask_ids": [
+      "c6544dce4b934d409902bc663dcfa8c2"
+    ],
+    "dilation": 0,
+    "dilation_at_1024": 0
+  },
+  {
+    "case": "manual08",
+    "side": 576,
+    "mask_pixels": 140052,
+    "outside_exact": true,
+    "seconds": 0.73,
+    "peak_allocated_mib": 466,
+    "model": "big-lama",
+    "device": "cuda",
+    "fallback": null,
+    "inference_size": [
+      576,
+      405
+    ],
+    "unmasked_pixels_preserved": true,
+    "source_image_id": "ab61e163a2f141ab99b17222ba7505f7",
+    "mask_ids": [
+      "2963113ab7814ea392459462cf96a0ac"
+    ],
+    "dilation": 9,
+    "dilation_at_1024": 8
+  },
+  {
+    "case": "manual16",
+    "side": 576,
+    "mask_pixels": 151826,
+    "outside_exact": true,
+    "seconds": 0.727,
+    "peak_allocated_mib": 466,
+    "model": "big-lama",
+    "device": "cuda",
+    "fallback": null,
+    "inference_size": [
+      576,
+      405
+    ],
+    "unmasked_pixels_preserved": true,
+    "source_image_id": "ab61e163a2f141ab99b17222ba7505f7",
+    "mask_ids": [
+      "3eea974bba454befb3cdffeaa4019ccf"
+    ],
+    "dilation": 18,
+    "dilation_at_1024": 16
+  },
+  {
+    "case": "box08",
+    "side": 768,
+    "mask_pixels": 117336,
+    "outside_exact": true,
+    "seconds": 2.668,
+    "peak_allocated_mib": 556,
+    "model": "big-lama",
+    "device": "cuda",
+    "fallback": null,
+    "inference_size": [
+      768,
+      540
+    ],
+    "unmasked_pixels_preserved": true,
+    "source_image_id": "d45998882d894382a44f9a26d2704209",
+    "mask_ids": [
+      "545d8f7aef0841f096c4d99db5e194fb"
+    ],
+    "dilation": 9,
+    "dilation_at_1024": 8
+  },
+  {
+    "case": "box16",
+    "side": 768,
+    "mask_pixels": 134211,
+    "outside_exact": true,
+    "seconds": 3.463,
+    "peak_allocated_mib": 558,
+    "model": "big-lama",
+    "device": "cuda",
+    "fallback": null,
+    "inference_size": [
+      768,
+      540
+    ],
+    "unmasked_pixels_preserved": true,
+    "source_image_id": "d45998882d894382a44f9a26d2704209",
+    "mask_ids": [
+      "a716b080a6a6418f9cb75a05e7f63a0e"
+    ],
+    "dilation": 18,
+    "dilation_at_1024": 16
+  },
+  {
+    "case": "box24",
+    "side": 768,
+    "mask_pixels": 147742,
+    "outside_exact": true,
+    "seconds": 0.872,
+    "peak_allocated_mib": 558,
+    "model": "big-lama",
+    "device": "cuda",
+    "fallback": null,
+    "inference_size": [
+      768,
+      540
+    ],
+    "unmasked_pixels_preserved": true,
+    "source_image_id": "d45998882d894382a44f9a26d2704209",
+    "mask_ids": [
+      "70d608b761b34b8aa39b038c754188c1"
+    ],
+    "dilation": 27,
+    "dilation_at_1024": 24
+  },
+  {
+    "case": "manual00",
+    "side": 768,
+    "mask_pixels": 128317,
+    "outside_exact": true,
+    "seconds": 0.894,
+    "peak_allocated_mib": 558,
+    "model": "big-lama",
+    "device": "cuda",
+    "fallback": null,
+    "inference_size": [
+      768,
+      540
+    ],
+    "unmasked_pixels_preserved": true,
+    "source_image_id": "d45998882d894382a44f9a26d2704209",
+    "mask_ids": [
+      "7885e18b4a2f477f906b412ccfe6dcb7"
+    ],
+    "dilation": 0,
+    "dilation_at_1024": 0
+  },
+  {
+    "case": "manual08",
+    "side": 768,
+    "mask_pixels": 140052,
+    "outside_exact": true,
+    "seconds": 0.872,
+    "peak_allocated_mib": 558,
+    "model": "big-lama",
+    "device": "cuda",
+    "fallback": null,
+    "inference_size": [
+      768,
+      540
+    ],
+    "unmasked_pixels_preserved": true,
+    "source_image_id": "d45998882d894382a44f9a26d2704209",
+    "mask_ids": [
+      "d838f50eb67348aea62de622c5eb4643"
+    ],
+    "dilation": 9,
+    "dilation_at_1024": 8
+  },
+  {
+    "case": "manual16",
+    "side": 768,
+    "mask_pixels": 151826,
+    "outside_exact": true,
+    "seconds": 0.886,
+    "peak_allocated_mib": 558,
+    "model": "big-lama",
+    "device": "cuda",
+    "fallback": null,
+    "inference_size": [
+      768,
+      540
+    ],
+    "unmasked_pixels_preserved": true,
+    "source_image_id": "d45998882d894382a44f9a26d2704209",
+    "mask_ids": [
+      "8ad7872b2cd94280b49a5187b3c96726"
+    ],
+    "dilation": 18,
+    "dilation_at_1024": 16
+  },
+  {
+    "case": "manual08",
+    "side": 576,
+    "mask_pixels": 140052,
+    "outside_exact": true,
+    "seconds": 4.265,
+    "peak_allocated_mib": 146,
+    "model": "big-lama",
+    "device": "cpu",
+    "fallback": null,
+    "inference_size": [
+      576,
+      405
+    ],
+    "unmasked_pixels_preserved": true,
+    "source_image_id": "4bee78ce6d31404cb4714142c8466309",
+    "mask_ids": [
+      "570bd019df28477cbe227d701b447480"
+    ],
+    "dilation": 9,
+    "dilation_at_1024": 8
+  }
+]

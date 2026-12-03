@@ -7,9 +7,24 @@ Style = Literal['scandinavian', 'warm_minimal', 'modern', 'classic']
 Palette = Literal['beige', 'sage', 'brown', 'gray', 'forest']
 
 
-class SegmentRequest(BaseModel):
+class RoomImageRequest(BaseModel):
     room_id: str
     image_id: str | None = None
+
+
+class FurnitureDetection(BaseModel):
+    coco_class_id: int
+    coco_name: str
+    category: Literal['sofa', 'table', 'chair', 'bed']
+    confidence: float
+    box: tuple[float, float, float, float]
+
+
+class FurnitureDetections(BaseModel):
+    detections: list[FurnitureDetection]
+
+
+class SegmentRequest(RoomImageRequest):
     point: tuple[float, float] | None = None
     box: tuple[float, float, float, float] | None = None
 
@@ -20,11 +35,13 @@ class SegmentRequest(BaseModel):
         return self
 
 
-class RemovalRequest(BaseModel):
-    room_id: str
-    image_id: str | None = None
+class RemovalMaskRequest(RoomImageRequest):
     mask_ids: list[str] = Field(min_length=1, max_length=20)
     dilation: int = Field(default=5, ge=0, le=25)
+    dilation_at_1024: int | None = Field(default=None, ge=0, le=24)
+
+
+class RemovalRequest(RemovalMaskRequest):
     seed: int = Field(default=42, ge=0, le=2**32-1)
 
 

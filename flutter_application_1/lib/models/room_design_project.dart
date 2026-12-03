@@ -19,11 +19,13 @@ class RoomDesignProject {
   RoomDesignProject({required this.sourceImage, DesignPreferences? preferences})
     : workingImage = sourceImage,
       preferences = preferences ?? const DesignPreferences();
-  final RoomImage sourceImage;
+  RoomImage sourceImage;
+  bool sourceNormalized = false;
   RoomImage workingImage;
   DesignPreferences preferences;
-  String? roomId, sourceImageId, workingImageId;
+  String? roomId, sourceImageId, workingImageId, projectId;
   int width = 0, height = 0;
+  int removalMargin = 16;
   final List<SelectedObjectMask> masks = [];
   final List<String> acceptedMaskIds = [];
   final List<String> previousJobIds = [];
@@ -47,6 +49,8 @@ class SavedDesignProject {
     this.updated,
     this.saved = true,
     this.backgroundImageId,
+    this.roomWidthMeters,
+    this.roomLengthMeters,
   });
   final String id, name, jobId, sourceImageId, outputImageId;
   final DesignPreferences preferences;
@@ -56,6 +60,7 @@ class SavedDesignProject {
   final double? updated;
   final bool saved;
   final String? backgroundImageId;
+  final double? roomWidthMeters, roomLengthMeters;
   factory SavedDesignProject.fromJson(Map<String, dynamic> json) =>
       SavedDesignProject(
         id: json['id'] as String,
@@ -72,6 +77,8 @@ class SavedDesignProject {
         emptyPath: json['empty_path'] as String?,
         previewPath: json['preview_path'] as String?,
         roomId: json['room_id'] as String?,
+        roomWidthMeters: (json['room_width_m'] as num?)?.toDouble(),
+        roomLengthMeters: (json['room_length_m'] as num?)?.toDouble(),
         updated: (json['updated'] as num?)?.toDouble(),
         saved: json['saved'] as bool? ?? true,
         placements: (json['placements'] as List? ?? [])
@@ -96,6 +103,8 @@ class SavedDesignProject {
     'empty_path': emptyPath,
     'preview_path': previewPath,
     'room_id': roomId,
+    'room_width_m': roomWidthMeters,
+    'room_length_m': roomLengthMeters,
     'saved': saved,
     'placements': placements.map((p) => p.toJson()).toList(),
   };
@@ -103,6 +112,7 @@ class SavedDesignProject {
     String? name,
     String? previewPath,
     List<PlacedFurniture>? placements,
+    ({double? width, double? length})? roomDimensions,
   }) => SavedDesignProject(
     id: id,
     backgroundImageId: backgroundImageId,
@@ -118,6 +128,12 @@ class SavedDesignProject {
     previewPath: previewPath ?? this.previewPath,
     roomId: roomId,
     placements: placements ?? this.placements,
+    roomWidthMeters: roomDimensions == null
+        ? roomWidthMeters
+        : roomDimensions.width,
+    roomLengthMeters: roomDimensions == null
+        ? roomLengthMeters
+        : roomDimensions.length,
     saved: saved,
   );
 }

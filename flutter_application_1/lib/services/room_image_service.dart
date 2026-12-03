@@ -68,10 +68,10 @@ class RoomImageService {
     return files == null || files.isEmpty ? null : importImage(files.first);
   }
 
-  Future<RoomImage> importImage(XFile file) async {
+  Future<RoomImage> importImage(XFile file, {bool fromServer = false}) async {
     try {
       final length = await file.length();
-      if (length == 0 || length > maxBytes) {
+      if (length == 0 || (!fromServer && length > maxBytes)) {
         throw const RoomImageException(
           '30 МБ-аас бага хэмжээтэй, хоосон биш зураг сонгоно уу.',
         );
@@ -94,7 +94,7 @@ class RoomImageService {
       if (!RegExp(r'^\.[a-z0-9]{1,8}$').hasMatch(extension)) extension = '.img';
       final savedPath = await _store(bytes, extension, file.path);
       final image = RoomImage(path: savedPath, bytes: bytes);
-      current.value = image;
+      if (!fromServer) current.value = image;
       return image;
     } on RoomImageException {
       rethrow;
