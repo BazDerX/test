@@ -14,15 +14,21 @@ class SelectedObjectMask {
   final bool manual;
 }
 
-/// One typed draft shared across confirmation, preferences, editing and results.
+enum DesignWorkflow { generation, furniture }
+
+/// A room photo and the state of one design workflow.
 class RoomDesignProject {
-  RoomDesignProject({required this.sourceImage, DesignPreferences? preferences})
-    : workingImage = sourceImage,
-      preferences = preferences ?? const DesignPreferences();
+  RoomDesignProject({
+    required this.sourceImage,
+    DesignPreferences? preferences,
+    this.workflow,
+  }) : workingImage = sourceImage,
+       preferences = preferences ?? const DesignPreferences();
   RoomImage sourceImage;
   bool sourceNormalized = false;
   RoomImage workingImage;
   DesignPreferences preferences;
+  DesignWorkflow? workflow;
   String? roomId, sourceImageId, workingImageId, projectId;
   int width = 0, height = 0;
   int removalMargin = 16;
@@ -30,6 +36,25 @@ class RoomDesignProject {
   final List<String> acceptedMaskIds = [];
   final List<String> previousJobIds = [];
   bool get cleaned => workingImageId != null && workingImageId != sourceImageId;
+
+  RoomDesignProject fromSource(DesignWorkflow workflow) => RoomDesignProject(
+    sourceImage: sourceImage,
+    preferences: preferences,
+    workflow: workflow,
+  )..reuseUploadedSource(this);
+
+  /// Call only for drafts created from the same photo.
+  void reuseUploadedSource(RoomDesignProject other) {
+    if (roomId != null || other.roomId == null || other.sourceImageId == null) {
+      return;
+    }
+    sourceImage = workingImage = other.sourceImage;
+    sourceNormalized = other.sourceNormalized;
+    roomId = other.roomId;
+    sourceImageId = workingImageId = other.sourceImageId;
+    width = other.width;
+    height = other.height;
+  }
 }
 
 class SavedDesignProject {

@@ -13,6 +13,8 @@ import 'package:flutter_application_1/services/ai_api_service.dart';
 import 'package:flutter_application_1/services/design_draft_store.dart';
 import 'package:flutter_application_1/services/room_image_service.dart';
 import 'package:flutter_application_1/screens/style_selection_screen.dart';
+import 'package:flutter_application_1/screens/ai_interior_screen.dart';
+import 'package:flutter_application_1/screens/furniture_removal_screen.dart';
 import 'package:flutter_application_1/screens/room_confirmation_screen.dart';
 import 'package:flutter_application_1/widgets/object_mask_editor.dart';
 import 'package:flutter_application_1/theme/app_theme.dart';
@@ -46,6 +48,7 @@ void main() {
     'Draft round trip preserves image, preferences and server identifiers',
     () async {
       final original = await draft();
+      original.workflow = DesignWorkflow.generation;
       original.preferences = const DesignPreferences(
         roomType: 'bedroom',
         style: 'classic',
@@ -59,8 +62,48 @@ void main() {
       await DesignDraftStore.save(original);
       final restored = await DesignDraftStore.load();
       expect(restored!.preferences.toJson(), original.preferences.toJson());
+      expect(restored.workflow, DesignWorkflow.generation);
+      expect(restored.preferences.summary, 'Сонгодог · Зөөлөн ногоон');
       expect(restored.sourceImage.bytes, original.sourceImage.bytes);
       expect(restored.roomId, 'room-id');
+    },
+  );
+
+  test(
+    'Generation posts the original image and prompt without removal masks',
+    () async {
+      final room = await draft();
+      room.workflow = DesignWorkflow.generation;
+      room.roomId = 'room';
+      room.sourceImageId = 'original';
+      room.workingImageId = 'cleaned';
+      room.masks.add(
+        SelectedObjectMask(
+          id: 'mask',
+          overlay: room.sourceImage.bytes,
+          manual: true,
+        ),
+      );
+      const prompt = 'A reading chair next to a warm floor lamp.';
+      room.preferences = room.preferences.copyWith(
+        prompt: prompt,
+        style: 'classic',
+      );
+      final api = AiApiService(
+        baseUrl: 'http://127.0.0.1:8000',
+        token: 'test',
+        client: MockClient((request) async {
+          expect(request.url.path, '/api/generate');
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          expect(body['image_id'], 'original');
+          expect(body['mask_ids'], isEmpty);
+          expect(body['prompt'], prompt);
+          expect(body['style'], 'classic');
+          return http.Response('{"id":"job","status":"queued"}', 202);
+        }),
+      );
+      addTearDown(api.close);
+      expect((await api.generate(room)).id, 'job');
     },
   );
 
@@ -285,10 +328,41 @@ void main() {
           .selected,
       isTrue,
     );
+    Future<void> tapLabel(String label) async {
+      final control = find.text(label);
+      await tester.ensureVisible(control);
+      await tester.tap(control);
+      await tester.pumpAndSettle();
+    }
+
+    await tapLabel('AI-аар интерьер үүсгэх');
+    expect(find.byType(StyleSelectionScreen), findsOneWidget);
+    await tapLabel('Интерьерээ тайлбарлах');
+    const prompt = 'Wood furniture and afternoon light';
+    await tester.enterText(find.byType(TextField), prompt);
+    await tester.pump(const Duration(milliseconds: 650));
+    await tester.tap(find.byTooltip('Буцах'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Буцах'));
+    await tester.pumpAndSettle();
+    await tapLabel('Өөрөө тавилга байрлуулах');
+    expect(find.byType(FurnitureRemovalScreen), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    final removal = tester.widget<FurnitureRemovalScreen>(
+      find.byType(FurnitureRemovalScreen),
+    );
+    expect(removal.draft.previousJobIds, isEmpty);
+    expect(removal.draft.preferences.prompt, isNot(prompt));
+    await tester.tap(find.byTooltip('Буцах'));
+    await tester.pumpAndSettle();
+    await tapLabel('AI-аар интерьер үүсгэх');
+    await tapLabel('Интерьерээ тайлбарлах');
+    expect(find.byType(AiInteriorScreen), findsOneWidget);
+    expect(find.text(prompt), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Style, palette and budget change typed preferences', (
+  testWidgets('Style and palette remain editable without a budget slider', (
     tester,
   ) async {
     final room = await tester.runAsync(draft);
@@ -307,10 +381,9 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Ойн ногоон'));
     await tester.pumpAndSettle();
     expect(room.preferences.palette, 'forest');
-    await tester.ensureVisible(find.byType(Slider));
-    await tester.drag(find.byType(Slider), const Offset(60, 0));
-    await tester.pumpAndSettle();
-    expect(room.preferences.budget, isNot(2000000));
+    expect(find.byType(Slider), findsNothing);
+    expect(find.text('Таны төсөв'), findsNothing);
+    expect(room.preferences.toJson()['budget'], 2000000);
     expect(tester.takeException(), isNull);
   });
 }

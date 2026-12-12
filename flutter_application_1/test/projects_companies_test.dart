@@ -94,33 +94,29 @@ void main() {
     )!;
     expect(raw.contains('base64'), isFalse);
   });
-  testWidgets(
-    'Project list opens correct details, total, and placement state',
-    (tester) async {
-      await ProjectStore.instance.put(project());
-      await tester.pumpWidget(
-        MaterialApp(theme: AppTheme.light, home: const ProjectsScreen()),
-      );
-      await tester.pumpAndSettle();
-      final card = find
-          .ancestor(
-            of: find.byType(ProjectImage),
-            matching: find.byType(InkWell),
-          )
-          .first;
-      await tester.ensureVisible(card);
-      await tester.tap(card);
-      await tester.pumpAndSettle();
-      expect(find.byType(ProjectDetailsScreen), findsOneWidget);
-      expect(find.text('Тооцоолсон үнэ: 1,679,000 ₮'), findsOneWidget);
-      await tester.ensureVisible(find.text('Өрөөг засварлах'));
-      await tester.tap(find.text('Өрөөг засварлах'));
-      await tester.pumpAndSettle();
-      expect(find.byType(PlacementEditorScreen), findsOneWidget);
-      expect(find.byType(Positioned), findsWidgets);
-      expect(tester.takeException(), isNull);
-    },
-  );
+  testWidgets('Project list opens correct details and placement state', (
+    tester,
+  ) async {
+    await ProjectStore.instance.put(project());
+    await tester.pumpWidget(
+      MaterialApp(theme: AppTheme.light, home: const ProjectsScreen()),
+    );
+    await tester.pumpAndSettle();
+    final card = find
+        .ancestor(of: find.byType(ProjectImage), matching: find.byType(InkWell))
+        .first;
+    await tester.ensureVisible(card);
+    await tester.tap(card);
+    await tester.pumpAndSettle();
+    expect(find.byType(ProjectDetailsScreen), findsOneWidget);
+    expect(find.textContaining('Тооцоолсон үнэ'), findsNothing);
+    await tester.ensureVisible(find.text('Өрөөг засварлах'));
+    await tester.tap(find.text('Өрөөг засварлах'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PlacementEditorScreen), findsOneWidget);
+    expect(find.byType(Positioned), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('Company search, empty state and company catalog filtering', (
     tester,
   ) async {

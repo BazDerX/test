@@ -305,14 +305,17 @@ class AiApiService {
 
   Future<AiGenerationJob> generate(RoomDesignProject draft) async {
     await ensureUploaded(draft);
+    final fromSource = draft.workflow == DesignWorkflow.generation;
     final result = await _json(
       'POST',
       '/api/generate',
       body: {
         ...draft.preferences.toJson(),
         'room_id': draft.roomId,
-        'image_id': draft.workingImageId,
-        'mask_ids': draft.masks.map((m) => m.id).toList(),
+        'image_id': fromSource ? draft.sourceImageId : draft.workingImageId,
+        'mask_ids': fromSource
+            ? <String>[]
+            : draft.masks.map((m) => m.id).toList(),
       },
     );
     return AiGenerationJob.fromJson(result);

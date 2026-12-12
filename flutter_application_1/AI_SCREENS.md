@@ -12,8 +12,10 @@ with `flutter run --dart-define-from-file=.tools/flutter-local.json`. For an And
 emulator, configure the API URL as `http://10.0.2.2:8000` in an ignored local config.
 Use the backend development token; never commit credentials.
 
-Upload a room, confirm its type, select style/budget, and enter the existing mask
-editor. Generate from there. The processing screen polls `/api/jobs/{id}` every
+Upload a room photo and choose **AI-аар интерьер үүсгэх** on the confirmation
+screen. Select a style and palette, then enter a prompt to generate from the
+original photo. **Өөрөө тавилга байрлуулах** opens the separate workflow for
+furniture removal and placement. The processing screen polls `/api/jobs/{id}` every
 two seconds and only opens results after `completed` and an output-image fetch.
 Stop/back cancels the actual job. Network retry resumes a nonterminal job rather
 than deliberately creating another one. Failed/cancelled jobs can be resubmitted.
@@ -41,21 +43,14 @@ The optional result metadata contract is `job.parameters`:
 {
   "room_name": "Миний зочны өрөө",
   "description": "Тохижуулалтын тайлбар",
-  "structure_recognized": true,
-  "furniture_removed": true,
   "furniture": [
     {"name": "Буйдан", "quantity": 1, "unit_price_mnt": 1200000}
   ]
 }
 ```
 
-These values must describe actual work and catalog data. Until supplied, room
-name/style use selected preferences, the description uses the submitted prompt,
-and furniture count, price and savings explicitly remain unknown. The furniture
-screen explains missing data. Counts sum quantities; totals sum quantity × unit
-price; savings are budget minus total, with over-budget amounts labelled separately.
-Missing/malformed/partially priced catalog data never becomes a fabricated price.
-Checkmarks require confirmed metadata or the existing cleaned-image state.
+Room name and description fall back to the selected room type and submitted
+prompt. The furniture list shows quantities and available unit prices.
 
-The generation API already exists, so an alternate demo implementation was not
-introduced. Automated tests use isolated API doubles only.
+Widget tests use API doubles. The opt-in Flutter integration test uses the real
+FastAPI endpoints. See `backend/README.md` for the command.

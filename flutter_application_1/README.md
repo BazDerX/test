@@ -4,6 +4,8 @@ Flutter Material 3 welcome and login screens based on the images in `references/
 
 Run with `flutter pub get` and `flutter run`. Validate with `flutter analyze` and `flutter test`.
 
+See the [backend setup](backend/README.md#run-ai-interior-generation-on-windows) for local Stable Diffusion 1.5 + ControlNet, Microsoft Edge, and Android commands.
+
 - `lib/main.dart`: application entry point and named navigation routes.
 - `lib/theme/app_theme.dart`: shared colors, typography, buttons and field styling.
 - `lib/screens/welcome_screen.dart`: responsive onboarding layout.

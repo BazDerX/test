@@ -22,6 +22,7 @@ class DesignDraftStore {
           !identical(draft.sourceImage.bytes, draft.workingImage.bytes))
         'working_bytes': base64Encode(draft.workingImage.bytes),
       'preferences': draft.preferences.toJson(),
+      'workflow': draft.workflow?.name,
       'room_id': draft.roomId,
       'project_id': draft.projectId,
       'source_image_id': draft.sourceImageId,
@@ -68,6 +69,9 @@ class DesignDraftStore {
       if (source == null) return null;
       final draft = RoomDesignProject(
         sourceImage: source,
+        workflow: DesignWorkflow.values
+            .where((workflow) => workflow.name == data['workflow'])
+            .firstOrNull,
         preferences: DesignPreferences.fromJson(
           Map<String, dynamic>.from(data['preferences'] as Map),
         ),

@@ -17,7 +17,7 @@ On Linux use `.venv/bin/python`. On this workspace Python was installed into `..
 
 ## Flutter connection
 
-### Run room furniture removal on Windows
+### Run AI interior generation on Windows
 
 Use the existing CUDA packages with the project's Python 3.11. On this machine the virtual environment launcher can point at an unavailable Microsoft Store Python.
 
@@ -34,8 +34,21 @@ $env:SANAA_REMOVAL_ENABLED = 'true'
 $env:SANAA_REMOVAL_BACKEND = 'lama'
 $env:SANAA_LAMA_DEVICE = 'cuda'
 $env:SANAA_LAMA_IMAGE_SIDE = '768'
-$env:SANAA_GENERATION_ENABLED = 'false'
+$env:SANAA_GENERATION_ENABLED = 'true'
+$env:SANAA_DEVICE = 'cuda'
+$env:HF_HOME = 'D:\SANAA_AI_Models'
+$env:SANAA_BASE_MODEL = 'stable-diffusion-v1-5/stable-diffusion-v1-5'
+$env:SANAA_CONTROLNET_MODEL = 'lllyasviel/control_v11p_sd15_canny'
+$env:SANAA_GENERATION_IMAGE_SIDE = '448'
+$env:SANAA_GENERATION_INFERENCE_STEPS = '20'
 & $py -m uvicorn main:app --host 127.0.0.1 --port 8081 --workers 1
+```
+
+Generation defaults to disabled. These environment variables override existing `.env` values, including older SDXL generation paths. Repository IDs resolve to snapshots already present under `HF_HOME/hub`. Both model settings also accept local Diffusers directories. FastAPI loads the models on the first generation job and uses local files only. Review `GET /health` for configured availability. To verify real CUDA inference in the FastAPI app without starting a second server:
+
+```powershell
+$env:SANAA_TEST_GENERATION = '1'
+& $py -m pytest -q tests/test_real_models.py -k real_generation_endpoint
 ```
 
 From a second PowerShell window, build and serve the web app for Microsoft Edge. If `SANAA_API_TOKENS` is configured, use one of its tokens in the local Dart defines.
@@ -55,7 +68,21 @@ if ($LASTEXITCODE -ne 0) { throw 'Flutter Web build failed' }
 
 Open `http://127.0.0.1:5188/#/room-design` in Edge. For the Android emulator set the API URL to `http://10.0.2.2:8081` and use the device ID shown by `flutter devices`. For a physical device, bind FastAPI to the computer's LAN interface and use its LAN URL.
 
-Choose a room photo, confirm it, and select **AI-аар тавилга арилгах**. **Тавилга санал болгох** runs the original pretrained `ai_training/yolo11n-seg.pt` on CPU. COCO IDs 56 (`chair`), 57 (`couch`), 59 (`bed`), and 60 (`dining table`) map to SANAA's `chair`, `sofa`, `bed`, and `table`. A suggestion supplies a box to SAM 2. You can also select an object with a point or box and refine the available mask with the brush and eraser. Review the overlay and confirm the selection to run LaMa and view the before/after result.
+```powershell
+& $flutter run -d edge --web-port=5188 --dart-define-from-file=.tools/flutter-local.json
+& $flutter devices
+& $flutter run -d emulator-5554 --dart-define=SANAA_API_URL=http://10.0.2.2:8081 "--dart-define=SANAA_API_TOKEN=$token"
+```
+
+After confirming a room photo, select **AI-аар интерьер үүсгэх**. Choose a style and palette, enter a description, and press **Шинэ интерьер үүсгэх**. Generation uses the original photo. The result screen opens after the job completes and Flutter downloads the PNG.
+
+With SAM 2, LaMa and generation enabled, the live Flutter test checks that two prompts produce different images from the same original and seed. It saves a generated project and exercises removal independently. Run from the project root:
+
+```powershell
+& $flutter test --no-pub test/ai_live_backend_test.dart --dart-define=SANAA_LIVE_TEST=true --dart-define=SANAA_LIVE_GENERATION=true --dart-define=SANAA_TEST_API_URL=http://127.0.0.1:8081 --dart-define=SANAA_TEST_TOKEN_FILE=backend/data/.dev-token
+```
+
+For manual placement, choose **Өөрөө тавилга байрлуулах** and then **Арилгах тавилга сонгох**. **Тавилга санал болгох** uses the existing YOLO model to suggest a SAM 2 box. You can also select a point or box and refine the mask with the brush and eraser. Confirm the selection to run LaMa and compare the result. If the room is empty, use **Өрөө хоосон · Байрлуулах руу**. Both paths open the placement editor from **Тавилга байрлуулах**.
 
 For a large bed, use **SAM хүрээ** to cover the headboard, pillows, mattress and frame. The margin options are 0, 8, 16 and 24 pixels at an image width of 1024 pixels. **Эцсийн маскыг харах, засах** shows the backend-computed mask. Paint missed furniture and shadows and erase overlap with neighboring objects or architectural details. Confirming this edited preview bakes in the margin and resets further dilation to 0. After removal, **Тавилга байрлуулах** opens the existing Flutter Web placement editor.
 
@@ -72,11 +99,11 @@ For local Flutter Web development, start FastAPI with `SANAA_CORS_ALLOW_LOOPBACK
 - Physical Android: bind the server to `0.0.0.0`, use its LAN hostname/IP, and explicitly allow the local port in the host firewall. No firewall rules are changed by this project.
 - iOS simulator: `http://localhost:8000`. A physical iPhone needs a reachable local `.local` hostname with local-network permission or a valid HTTPS endpoint. ATS local-network access is configured, not unrestricted HTTP access. Prefer HTTPS for remote hosts.
 
-The app sends photos when the user enters AI editing, with an on-screen notice. Camera capture itself remains local. Source photos, cleaned images and masks stay distinct. Accepted mask IDs are validated against both the owning room and exact source image revision. Native drafts persist image paths and typed settings; web drafts also store image bytes and are subject to browser storage quota. Missing local images produce a replacement prompt rather than a generic photo.
+Camera capture stays local. Flutter uploads the photo when the user starts generation or opens the removal tools. An empty room can proceed to placement with its local image. Source photos, cleaned images and masks stay distinct. Accepted mask IDs are validated against both the owning room and source image revision. Native drafts persist image paths and settings. Web drafts also store image bytes and are subject to browser storage quota.
 
 ## Model installation and compatibility
 
-The exact source/checkpoint revisions and licenses are in `models.lock.json`. The CPU-only libraries installed here are Torch 2.6.0+cpu, torchvision 0.21.0+cpu, Diffusers 0.35.1 and Transformers 4.56.2. Their SDXL pipeline imports were checked. `requirements-resolved.txt` records the complete tested environment.
+`models.lock.json` records the legacy checkpoints. The generation repository IDs are listed above. The CPU environment includes Torch 2.6.0+cpu, torchvision 0.21.0+cpu, Diffusers 0.35.1 and Transformers 4.56.2. `requirements-resolved.txt` records that environment.
 
 ```powershell
 # CPU SAM test environment; use the CUDA Torch wheel on a GPU server instead.
@@ -90,31 +117,32 @@ $env:SAM2_BUILD_CUDA='0'
 
 Set `SANAA_SEGMENTATION_ENABLED=true`. SAM 2.1 Hiera tiny must use `configs/sam2.1/sam2.1_hiera_t.yaml`, not an unrelated SAM/SAM 2 configuration. It is cached once per worker. CPU is the default SAM device to avoid competing with diffusion VRAM. The optional CUDA postprocessing extension is disabled; the real image-predictor inference still runs.
 
-For diffusion, review the model licenses, then explicitly download the large checkpoints:
+If the existing SD 1.5 snapshots are missing, review the model licenses and populate the cache with the Hugging Face CLI from the AI environment:
 
 ```powershell
-.venv/Scripts/python scripts/download_models.py base controlnet inpainting
+$env:HF_HOME = 'D:\SANAA_AI_Models'
+hf download stable-diffusion-v1-5/stable-diffusion-v1-5
+hf download lllyasviel/control_v11p_sd15_canny
 ```
 
-The SDXL base and `diffusers/controlnet-canny-sdxl-1.0` are paired using `StableDiffusionXLControlNetImg2ImgPipeline`. SD 1.x ControlNet weights are incompatible. LaMa is the default removal backend. Set `SANAA_REMOVAL_BACKEND=sdxl` to use the optional `StableDiffusionXLInpaintPipeline` with `diffusers/stable-diffusion-xl-1.0-inpainting-0.1`. Inference is local-files-only. The installed `.venv_gpu` environment provides CUDA PyTorch for SAM 2 and LaMa.
+Generation uses `StableDiffusionControlNetImg2ImgPipeline` in float32 with sequential CPU offload, VAE slicing and a CPU generator seeded from the job request. LaMa is the default removal backend. The optional SDXL inpainting backend uses its own model, settings and VRAM threshold.
 
 References and licenses:
 
 - [Meta SAM 2 source and Apache 2.0 checkpoint licensing](https://github.com/facebookresearch/sam2).
-- [SDXL base model card and Open RAIL++ terms](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0).
-- [SDXL Canny ControlNet, trained against SDXL base](https://huggingface.co/diffusers/controlnet-canny-sdxl-1.0).
+- [Stable Diffusion 1.5 model card](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5).
+- [ControlNet 1.1 Canny model card](https://huggingface.co/lllyasviel/control_v11p_sd15_canny).
 - [SDXL inpainting checkpoint and its model card](https://huggingface.co/diffusers/stable-diffusion-xl-1.0-inpainting-0.1).
-- [Diffusers SDXL ControlNet pipeline documentation](https://huggingface.co/docs/diffusers/api/pipelines/controlnet_sdxl).
 
 Open RAIL licenses include use restrictions; they are not interchangeable with Apache/MIT terms. Retain the downloaded license files. No model is claimed to have been trained from scratch by this application.
 
 ## Hardware and limits
 
-The inspected laptop has a GTX 1650 with 4 GB VRAM and about 16 GB RAM. SAM 2 and Big LaMa have both run on CUDA on this laptop. They share the inference lock. The worker clears SAM 2 image embeddings after each prediction, moves SAM 2 weights to CPU before CUDA removal, and returns LaMa weights to CPU after use. Use one backend worker to reuse model instances. LaMa retries on CPU when CUDA memory is insufficient. SDXL diffusion still has an 8 GB minimum and requires its own checkpoints.
+The GTX 1650 with 4 GB VRAM ran the FastAPI generation test. SAM 2, LaMa and generation share the inference lock. The worker clears SAM 2 image embeddings after each prediction and offloads SAM 2 before removal or generation. LaMa returns its weights to CPU after use and retries on CPU when CUDA memory is insufficient. Use one backend worker to reuse model instances. The 8 GB threshold applies to optional SDXL inpainting.
 
 `compose.gpu.yaml` and `Dockerfile` provide an unverified remote GPU configuration. Run behind TLS, keep the port private, configure real authentication, model/data volumes and backups, and set a reverse-proxy body limit (31 MB). The Docker image and GPU deployment have not been run here.
 
-The structured prompt includes style, palette, room type, original user instructions, planning budget and architecture-preservation guidance. Canny conditions the actual room or cleaned input. It cannot guarantee unchanged walls, doors, windows or floor. The text encoders are primarily English; Mongolian instructions are passed through without pretending they were translated. English structured style tokens supplement them. A future explicit translation adapter can improve prompt fidelity. Budget is a planning constraint with no furniture-catalog price grounding.
+The English prompt includes style, palette and room type. User instructions are appended in the entered language within the SD 1.5 CLIP token limit. Canny conditions the Flutter AI workflow on the original photo. Windows, walls and other geometry may change in the generated image.
 
 ## API
 
@@ -163,7 +191,7 @@ To select LaMa in the running backend, set `SANAA_REMOVAL_ENABLED=true` and `SAN
 ## Verification and experiments
 
 ```powershell
-.venv/Scripts/python -m pytest -q
+.venv/Scripts/python -m pytest -q tests
 $env:SANAA_TEST_MODELS='1'
 .venv/Scripts/python -m pytest -q tests/test_real_models.py
 .venv/Scripts/python scripts/check_models.py
@@ -175,4 +203,4 @@ The experiment saves the real binary mask, overlay, input SHA-256, model confide
 
 Custom application work comprises typed state, access control, persistence, safe image handling, crop-coordinate mapping, brush correction, mask union/dilation, exact unmasked-region compositing, structured prompts, durable jobs, comparison and exports. SAM 2 and diffusion inference are pretrained model capabilities. Future fine-tuning should use consented paired interior images and mask annotations, a held-out room split, a small SDXL LoRA baseline, fixed-seed comparisons and quality/structure assessments. No fine-tuning or training from scratch has been performed.
 
-Implemented but unverified on hardware: full SDXL generation/removal, remote GPU deployment, native iOS networking/export and physical mobile camera-to-AI flow. Modern/classic cards currently use existing local example photographs; they are labeled as example previews, not curated depictions of those styles. Speech input is explicitly disabled because no speech service is configured.
+Optional SDXL removal, remote GPU deployment, native iOS networking/export and the physical mobile camera-to-AI flow still need hardware verification. Modern and classic cards use local example photographs. Speech input is disabled.

@@ -19,8 +19,11 @@ class Settings(BaseSettings):
     sam_config: str = 'configs/sam2.1/sam2.1_hiera_t.yaml'
     removal_enabled: bool = False
     generation_enabled: bool = False
-    base_model: str = 'models/sdxl-base'
-    controlnet_model: str = 'models/controlnet-canny-sdxl'
+    base_model: str = 'stable-diffusion-v1-5/stable-diffusion-v1-5'
+    controlnet_model: str = 'lllyasviel/control_v11p_sd15_canny'
+    hf_home: Path | None = Field(None, validation_alias='HF_HOME')
+    generation_image_side: int = Field(448, ge=64)
+    generation_inference_steps: int = Field(20, ge=2)
     inpaint_model: str = 'models/sdxl-inpainting'
     removal_backend: Literal['sdxl', 'lama'] = 'lama'
     lama_checkpoint: Path = Path('models/big-lama.pt')

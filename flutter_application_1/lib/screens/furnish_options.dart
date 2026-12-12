@@ -93,7 +93,7 @@ class _FurnishOptionsState extends State<FurnishOptions> {
                         style: _buttonStyle(secondary: true),
                         onPressed: () =>
                             Navigator.pushNamed(context, '/room-design'),
-                        child: const Text('AI'),
+                        child: const Text('Зургаар тохижуулах'),
                       ),
                     ],
                   ),

@@ -1,12 +1,16 @@
 import hashlib
 import io
 import json
+import time
+from threading import Event
 import pytest
 from PIL import Image, ImageDraw
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from app.main import create_app
 from app.core.config import Settings
+from app.services.interior_generation_service import InteriorGenerationService
+from app.services.model_runtime import ModelRuntime
 
 
 @pytest.fixture
@@ -165,11 +169,97 @@ def test_segmentation_unavailable_is_not_a_rectangle(api):
 
 
 def test_missing_generation_checkpoint_returns_service_unavailable(api):
-    client, _, _ = api
+    client, _, settings = api
+    settings.generation_enabled = True
+    settings.base_model = str(settings.data_dir / 'missing-base')
     room = upload(client)
     result = client.post('/api/generate', json={'room_id': room['room_id'], 'prompt': 'A warm minimalist living room'})
     assert result.status_code == 503
     assert result.json()['error']['code'] == 'generation_unavailable'
+
+
+def test_generation_capability_uses_cached_repository_snapshots(tmp_path, monkeypatch):
+    pytest.importorskip('huggingface_hub')
+    settings = Settings(generation_enabled=True, device='cuda', HF_HOME=tmp_path,
+                        _env_file=None)
+    runtime = ModelRuntime(settings)
+    monkeypatch.setattr('app.services.model_runtime.importlib.util.find_spec', lambda _: True)
+    monkeypatch.setattr(runtime, 'diffusion_device', lambda kind: ('cuda', None))
+    for repo, filename in ((settings.base_model, 'model_index.json'),
+                           (settings.controlnet_model, 'config.json')):
+        root = tmp_path / 'hub' / ('models--' + repo.replace('/', '--'))
+        snapshot = root / 'snapshots' / 'test-revision'
+        snapshot.mkdir(parents=True)
+        (root / 'refs').mkdir()
+        (root / 'refs' / 'main').write_text('test-revision')
+        assert not runtime.capabilities()['generation']
+        (snapshot / filename).write_text('{}')
+    assert runtime.capabilities()['generation']
+    assert runtime.pipeline is None
+
+
+@pytest.mark.parametrize('scenario', ['cleaned', 'remove', 'cancel'])
+def test_generation_queue_and_image_retrieval(api, monkeypatch, scenario):
+    client, app, _ = api
+    room = upload(client)
+    owner = hashlib.sha256(b'test-owner').hexdigest()
+    image_id = room['image']['id']
+    mask_ids = []
+    if scenario == 'cleaned':
+        image_id = app.state.images.save(
+            owner, Image.new('RGB', (96, 64), 'blue'), 'cleaned',
+            room['room_id'], {'source_image_id': image_id},
+        )['id']
+        mask_ids = ['stale-mask']
+    if scenario == 'remove':
+        response = client.post('/api/masks', data={'room_id': room['room_id'], 'image_id': image_id},
+                               files={'file': ('mask.png', png(value=255, mode='L'))})
+        assert response.status_code == 201, response.text
+        mask_ids = [response.json()['id']]
+        from app.services.furniture_removal_service import FurnitureRemovalService
+        monkeypatch.setattr(FurnitureRemovalService, 'remove',
+                            lambda self, image, mask, seed: (Image.new('RGB', image.size, 'blue'), {}))
+    entered, proceed = Event(), Event()
+    monkeypatch.setattr(ModelRuntime, 'capabilities',
+                        lambda _: {'generation': True, 'removal': scenario == 'remove'})
+
+    def generate_fixture(self, image, request, progress):
+        expected = (255, 255, 255) if scenario == 'cancel' else (0, 0, 255)
+        assert image.getpixel((0, 0)) == expected
+        entered.set()
+        assert proceed.wait(10)
+        progress(.5, 'Test inference')
+        return Image.new('RGB', image.size, 'green'), {}
+
+    monkeypatch.setattr(InteriorGenerationService, 'generate', generate_fixture)
+    response = client.post('/api/generate', json={
+        'room_id': room['room_id'], 'image_id': image_id,
+        'prompt': 'A pale wood bed', 'mask_ids': mask_ids,
+    })
+    assert response.status_code == 202, response.text
+    job = response.json()
+    assert job['status'] == 'queued'
+    url = f"/api/jobs/{job['id']}"
+    try:
+        assert entered.wait(5)
+        assert client.get(url).json()['status'] == 'running'
+        if scenario == 'cancel':
+            assert client.post(f'{url}/cancel').json()['status'] == 'cancelled'
+            assert client.get(url).json()['output_image_id'] is None
+    finally:
+        proceed.set()
+    if scenario == 'cancel':
+        return
+    deadline = time.monotonic() + 5
+    while job['status'] in {'queued', 'running'} and time.monotonic() < deadline:
+        job = client.get(url).json()
+        time.sleep(.02)
+    assert job['status'] == 'completed', job
+    assert job['parameters']['input_image_id'] == image_id
+    response = client.get(f"/api/images/{job['output_image_id']}")
+    assert response.status_code == 200
+    assert Image.open(io.BytesIO(response.content)).getpixel((0, 0)) == (0, 128, 0)
+    assert client.post(f'{url}/cancel').json()['status'] == 'completed'
 
 
 def test_budget_and_prompt_validation(api):

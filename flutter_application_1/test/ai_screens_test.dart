@@ -13,6 +13,8 @@ import 'package:flutter_application_1/services/room_image_service.dart';
 import 'package:flutter_application_1/screens/ai_processing_screen.dart';
 import 'package:flutter_application_1/screens/ai_result_screen.dart';
 import 'package:flutter_application_1/screens/ai_interior_screen.dart';
+import 'package:flutter_application_1/screens/furniture_removal_screen.dart';
+import 'package:flutter_application_1/screens/glb_placement_editor.dart';
 import 'package:flutter_application_1/screens/room_removal_result_screen.dart';
 import 'package:flutter_application_1/services/project_store.dart';
 import 'package:flutter_application_1/theme/app_theme.dart';
@@ -22,12 +24,14 @@ import 'package:flutter_application_1/widgets/object_mask_editor.dart';
 class JobApi extends AiApiService {
   int submissions = 0, polls = 0, cancellations = 0;
   bool failPoll = false;
+  RoomDesignProject? submittedDraft;
   @override
   Future<Uint8List> imageBytes(String id, {bool overlay = false}) async =>
       File('assets/images/room_input.png').readAsBytesSync();
   @override
   Future<AiGenerationJob> generate(RoomDesignProject draft) async {
     submissions++;
+    submittedDraft = draft;
     return const AiGenerationJob(id: 'job', status: 'running', progress: .3);
   }
 
@@ -53,13 +57,16 @@ class RemovalApi extends AiApiService {
   RemovalApi(this.output);
   final RoomImage output;
   final finishRemoval = Completer<void>();
-  int removals = 0;
+  int removals = 0, healthChecks = 0;
   List<double>? prompt;
 
   @override
-  Future<Map<String, dynamic>> health() async => {
-    'capabilities': {'segmentation': true, 'removal': true},
-  };
+  Future<Map<String, dynamic>> health() async {
+    healthChecks++;
+    return {
+      'capabilities': {'segmentation': true, 'removal': true},
+    };
+  }
 
   @override
   Future<void> prepareSource(RoomDesignProject draft) async {
@@ -103,9 +110,14 @@ void main() {
     addTearDown(api.close);
     await tester.pumpWidget(
       MaterialApp(
-        home: AiInteriorScreen(draft: draft, api: api),
+        home: FurnitureRemovalScreen(draft: draft, api: api),
       ),
     );
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    final choose = find.text('Арилгах тавилга сонгох');
+    await tester.ensureVisible(choose);
+    await tester.tap(choose);
     await tester.pumpAndSettle();
     final editor = find.byType(ObjectMaskEditor);
     await tester.ensureVisible(editor);
@@ -160,18 +172,67 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.light,
-        home: AiProcessingScreen(draft: draft, api: api),
+        home: AiInteriorScreen(draft: draft, api: api),
       ),
     );
+    await tester.pumpAndSettle();
+    expect(find.byType(ObjectMaskEditor), findsNothing);
+    const prompt = 'Use a deep green sofa and soft wall lighting.';
+    await tester.enterText(find.byType(TextField), prompt);
+    final generate = find.text('Шинэ интерьер үүсгэх');
+    await tester.ensureVisible(generate);
+    await tester.tap(generate);
     await tester.pump();
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
     expect(find.byType(AiResultScreen), findsOneWidget);
     expect(api.submissions, 1);
+    expect(api.submittedDraft!.preferences.prompt, prompt);
+    expect(api.submittedDraft!.workingImage, same(draft.sourceImage));
+    expect(api.submittedDraft!.masks, isEmpty);
     expect(api.cancellations, 0);
     expect(draft.sourceImage.bytes, bytes);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'Empty room opens Android GLB placement without calling removal',
+    (tester) async {
+      final bytes = File('assets/images/room_input.png').readAsBytesSync();
+      final source = RoomImage(path: 'room.png', bytes: bytes);
+      final draft = RoomDesignProject(
+        sourceImage: source,
+        workflow: DesignWorkflow.furniture,
+      );
+      final api = RemovalApi(source);
+      addTearDown(api.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FurnitureRemovalScreen(draft: draft, api: api),
+        ),
+      );
+      final empty = find.text('Өрөө хоосон · Байрлуулах руу');
+      await tester.ensureVisible(empty);
+      await tester.tap(empty);
+      await tester.pumpAndSettle();
+      expect(find.byType(RoomRemovalResultScreen), findsOneWidget);
+      expect(find.byType(BeforeAfterSlider), findsNothing);
+      final place = find.text('Тавилга байрлуулах');
+      await tester.ensureVisible(place);
+      await tester.tap(place);
+      // Check the route before the native surface attaches.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byType(GlbPlacementEditor), findsOneWidget);
+      final project = ProjectStore.instance.find(draft.projectId!)!;
+      expect(project.emptyPath, source.path);
+      expect(project.roomId, isNull);
+      expect(api.healthChecks, 0);
+      expect(api.removals, 0);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
+  );
   testWidgets(
     'A removal opened from a saved project keeps its name and placements',
     (tester) async {
@@ -216,12 +277,10 @@ void main() {
     },
   );
 
-  test('Catalog totals require real prices and count quantities', () {
+  test('Furniture records preserve quantities and optional unit prices', () {
     expect(
-      DesignFurniture.total(
-        DesignFurniture.fromJob(
-          const AiGenerationJob(id: '1', status: 'completed'),
-        ),
+      DesignFurniture.fromJob(
+        const AiGenerationJob(id: '1', status: 'completed'),
       ),
       isNull,
     );
@@ -232,19 +291,14 @@ void main() {
         parameters: {
           'furniture': [
             {'name': 'Сандал', 'quantity': 2, 'unit_price_mnt': 100000},
-            {'name': 'Ширээ', 'quantity': 1, 'unit_price_mnt': 300000},
+            {'name': 'Ширээ', 'quantity': 1},
           ],
         },
       ),
     )!;
     expect(items.fold<int>(0, (n, item) => n + item.quantity), 3);
-    expect(DesignFurniture.total(items), 500000);
-    expect(
-      DesignFurniture.total([
-        const DesignFurniture(name: 'Сандал', quantity: 1),
-      ]),
-      isNull,
-    );
+    expect(items.first.unitPrice, 100000);
+    expect(items.last.unitPrice, isNull);
   });
 
   testWidgets('Polling failure retries existing job and cancel reaches API', (
@@ -317,7 +371,13 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(tester.widget<Slider>(slider).value, greaterThan(.5));
-    expect(find.text('Тодорхойгүй'), findsOneWidget);
+    expect(find.text('Тооцоолсон үнэ'), findsNothing);
+    expect(find.text('Тодорхойгүй'), findsNothing);
+    final furniture = find.text('Тавилгуудыг үзэх');
+    await tester.ensureVisible(furniture);
+    await tester.tap(furniture);
+    await tester.pumpAndSettle();
+    expect(find.text('Тохижуулалтын тавилгууд'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
