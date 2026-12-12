@@ -121,11 +121,12 @@ void main() {
       await AuthService.instance.loadProfile();
       expect(AuthService.instance.email, 'sar@example.mn');
       final store = FurnitureStore.instance;
-      if (!store.isFavorite('cloud-sofa')) store.toggleFavorite('cloud-sofa');
+      final favorite = store.products.first;
+      if (!store.isFavorite(favorite.id)) store.toggleFavorite(favorite.id);
       await tester.ensureVisible(find.text('Таалагдсан тавилга'));
       await tester.tap(find.text('Таалагдсан тавилга'));
       await tester.pumpAndSettle();
-      expect(find.text('Үүл буйдан'), findsOneWidget);
+      expect(find.text(favorite.name), findsOneWidget);
       await tester.tap(find.byTooltip('Таалагдсанаас хасах'));
       await tester.pumpAndSettle();
       expect(find.text('Таалагдсан тавилга алга.'), findsOneWidget);

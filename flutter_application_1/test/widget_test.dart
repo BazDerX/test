@@ -36,7 +36,7 @@ void main() {
       await tester.tap(ar);
       await tester.pumpAndSettle();
       expect(calls.single.method, 'open');
-      expect(calls.single.arguments, isNull);
+      expect(calls.single.arguments, containsPair('models', isNotEmpty));
       expect(find.text('AI photo route'), findsNothing);
 
       final photo = find.widgetWithText(FilledButton, 'Зургаар тохижуулах');

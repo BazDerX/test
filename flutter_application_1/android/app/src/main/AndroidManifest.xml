@@ -10,6 +10,7 @@
     <uses-feature android:name="android.hardware.camera.ar" android:required="false" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" tools:replace="android:required" />
     <application
+        android:networkSecurityConfig="@xml/model_viewer_network_security"
         android:label="SANAA"
         android:enabled="true"
         android:name="${applicationName}"

@@ -47,7 +47,6 @@ class ProjectDetailsScreen extends StatelessWidget {
           children: [Text('Төсөл олдсонгүй.')],
         );
       }
-      final products = FurnitureStore.instance.products;
       final hasGlbEditor =
           supportsGlbPhotoEditor &&
           p.emptyPath != null &&
@@ -59,9 +58,7 @@ class ProjectDetailsScreen extends StatelessWidget {
           .map(
             (place) => (
               place,
-              products
-                  .where((item) => item.id == place.furnitureId)
-                  .firstOrNull,
+              FurnitureStore.instance.projectProduct(place.furnitureId),
             ),
           )
           .toList();
@@ -180,7 +177,7 @@ class ProjectDetailsScreen extends StatelessWidget {
                     ),
                     title: Text(item.name),
                     subtitle: Text(
-                      '${item.color} · ${item.widthCm} × ${item.depthCm} × ${item.heightCm} см\n${formatMoney(item.price)} ₮',
+                      '${item.color} · ${item.dimensionText}\n${item.hasKnownPrice ? '${formatMoney(item.price)} ₮' : 'Үнэ тодорхойгүй'}',
                     ),
                     onTap: () => Navigator.push<void>(
                       context,

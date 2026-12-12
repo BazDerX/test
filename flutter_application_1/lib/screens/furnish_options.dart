@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../models/catalog_model_3d.dart';
+import '../services/furniture_store.dart';
 import '../theme/app_theme.dart';
 
 class FurnishOptions extends StatefulWidget {
@@ -20,9 +22,26 @@ class _FurnishOptionsState extends State<FurnishOptions> {
       _show('AR ашиглахад ARCore дэмждэг Android утас шаардлагатай.');
       return;
     }
+    final models = bundledArCatalog(FurnitureStore.instance.products);
+    if (models.isEmpty) {
+      _show('AR-д ашиглах 3D загвар одоогоор байхгүй байна.');
+      return;
+    }
     setState(() => _opening = true);
     try {
-      await _ar.invokeMethod<void>('open');
+      await _ar.invokeMethod<void>('open', {
+        'models': [
+          for (final model in models)
+            {
+              'name': model.name,
+              'assetPath': model.assetPath,
+              'productId': model.productId,
+              if (model.widthCm != null) 'widthM': model.widthCm! / 100,
+              if (model.depthCm != null) 'depthM': model.depthCm! / 100,
+              if (model.heightCm != null) 'heightM': model.heightCm! / 100,
+            },
+        ],
+      });
     } on PlatformException {
       _show('AR дэлгэцийг нээж чадсангүй. Дахин оролдоно уу.');
     } on MissingPluginException {

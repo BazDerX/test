@@ -17,7 +17,6 @@ class CartProductRow extends StatelessWidget {
   final CartItem item;
   final Furniture? product;
   final VoidCallback? onIncrease, onDecrease, onRemove, onTap;
-  String cm(double v) => v == v.roundToDouble() ? '${v.toInt()}' : '$v';
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 12),
@@ -48,7 +47,7 @@ class CartProductRow extends StatelessWidget {
               ),
               if (product != null)
                 Text(
-                  '${product!.color} · ${cm(product!.widthCm)} × ${cm(product!.depthCm)} × ${cm(product!.heightCm)} см',
+                  '${product!.color} · ${product!.dimensionText}',
                   style: const TextStyle(fontSize: 11),
                 ),
               Text('${formatMoney(item.unitPrice)} ₮'),

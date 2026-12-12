@@ -59,7 +59,7 @@ class _FurnitureListingScreenState extends State<FurnitureListingScreen> {
                         FurnitureCartButton(store: _store),
                       ],
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 16),
                     const Text(
                       'Таны орон зайд яг тохирох тавилга.',
                       style: TextStyle(
@@ -92,7 +92,7 @@ class _FurnitureListingScreenState extends State<FurnitureListingScreen> {
                     Wrap(
                       spacing: 8,
                       runSpacing: 4,
-                      children: [null, 'Буйдан', 'Ширээ', 'Сандал']
+                      children: [null, ...FurnitureCategory.values]
                           .map(
                             (category) => ChoiceChip(
                               label: Text(
@@ -207,9 +207,12 @@ class _FurnitureListingScreenState extends State<FurnitureListingScreen> {
                                 (item) => SizedBox(
                                   width: (constraints.maxWidth - 14) / 2,
                                   child: FurnitureCard(
-                                    image: item.imagePaths.first,
+                                    key: ValueKey(item.id),
+                                    images: item.imagePaths,
                                     name: item.name,
-                                    price: '${formatMoney(item.price)} ₮',
+                                    price: item.hasKnownPrice
+                                        ? '${formatMoney(item.price)} ₮'
+                                        : 'Үнэ тодорхойгүй',
                                     company: item.company,
                                     has3DModel: item.modelAvailable,
                                     favorite: _store.isFavorite(item.id),
@@ -242,7 +245,7 @@ class _FurnitureListingScreenState extends State<FurnitureListingScreen> {
                       child: const Text('Тавилгын компаниуд'),
                     ),
                     const Text(
-                      'Жишиг каталог · 3D загварууд хараахан бэлэн болоогүй байна.',
+                      'Жишиг бүтээгдэхүүний үнэ, мэдээллийг худалдаалагчтай баталгаажуулна уу.',
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 12, color: AppTheme.muted),
                     ),

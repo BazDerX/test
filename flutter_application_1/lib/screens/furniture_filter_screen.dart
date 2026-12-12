@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/furniture.dart';
+import '../models/furniture_colors.dart';
 import '../services/furniture_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/primary_button.dart';
@@ -33,9 +34,14 @@ class _FurnitureFilterScreenState extends State<FurnitureFilterScreen> {
     _depth = TextEditingController(text: filters.maxDepth?.toString() ?? '');
     _height = TextEditingController(text: filters.maxHeight?.toString() ?? '');
     _category = filters.category;
-    _company = filters.company;
+    _company =
+        filters.companyId ??
+        widget.store.catalogCompanies.entries
+            .where((entry) => entry.value == filters.company)
+            .map((entry) => entry.key)
+            .firstOrNull;
     _materials = {...filters.materials};
-    _colors = {...filters.colors};
+    _colors = filters.colors.expand(furnitureColorGroups).toSet();
     _only3D = filters.only3D;
   }
 
@@ -80,7 +86,7 @@ class _FurnitureFilterScreenState extends State<FurnitureFilterScreen> {
     maxHeight: double.tryParse(_height.text),
     materials: Set.unmodifiable(_materials),
     colors: Set.unmodifiable(_colors),
-    company: _company,
+    companyId: _company,
     only3D: _only3D,
   );
   void _clear() {
@@ -173,10 +179,7 @@ class _FurnitureFilterScreenState extends State<FurnitureFilterScreen> {
       limit,
     );
     final count = _valid ? widget.store.matching(_draft).length : 0;
-    final companies = widget.store.products
-        .map((item) => item.company)
-        .toSet()
-        .toList();
+    final companies = widget.store.catalogCompanies;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Тавилга шүүх'),
@@ -199,7 +202,7 @@ class _FurnitureFilterScreenState extends State<FurnitureFilterScreen> {
                     Wrap(
                       spacing: 8,
                       runSpacing: 6,
-                      children: [null, 'Буйдан', 'Ширээ', 'Сандал', 'Гэрэл']
+                      children: [null, ...FurnitureCategory.values]
                           .map(
                             (category) => _chip(
                               category ?? 'Бүгд',
@@ -260,7 +263,7 @@ class _FurnitureFilterScreenState extends State<FurnitureFilterScreen> {
                           _materials.isEmpty,
                           () => _materials.clear(),
                         ),
-                        ...['Мод', 'Даавуу'].map(
+                        ...widget.store.materials.map(
                           (material) => _chip(
                             material,
                             _materials.contains(material),
@@ -275,53 +278,73 @@ class _FurnitureFilterScreenState extends State<FurnitureFilterScreen> {
                     ),
                     const SizedBox(height: 14),
                     Wrap(
-                      spacing: 12,
-                      runSpacing: 10,
-                      children:
-                          {
-                                'Цөцгий': const Color(0xFFECE5D5),
-                                'Модон': const Color(0xFFC5A775),
-                                'Ногоон': const Color(0xFF9EA99E),
-                                'Саарал': const Color(0xFF50564B),
-                              }.entries
-                              .map(
-                                (entry) => Semantics(
-                                  label: entry.key,
-                                  selected: _colors.contains(entry.key),
-                                  child: Tooltip(
-                                    message: entry.key,
-                                    child: InkWell(
-                                      customBorder: const CircleBorder(),
-                                      onTap: () => setState(() {
-                                        if (!_colors.add(entry.key)) {
-                                          _colors.remove(entry.key);
-                                        }
-                                      }),
-                                      child: Container(
-                                        width: 44,
-                                        height: 44,
-                                        padding: const EdgeInsets.all(5),
+                      spacing: 8,
+                      runSpacing: 12,
+                      children: widget.store.colors.map((color) {
+                        final shade =
+                            const {
+                              'Цагаан / цөцгий': Color(0xFFECE5D5),
+                              'Бор / хүрэн': Color(0xFF956C4B),
+                              'Ногоон': Color(0xFF769276),
+                              'Саарал': Color(0xFF838A85),
+                              'Улаан': Color(0xFFAB514A),
+                              'Ягаан': Color(0xFFDDBBBF),
+                              'Хар': Color(0xFF242424),
+                              'Алтлаг': Color(0xFFC5A55C),
+                            }[color] ??
+                            AppTheme.border;
+                        final selected = _colors.contains(color);
+                        return Semantics(
+                          label: color,
+                          selected: selected,
+                          button: true,
+                          child: Tooltip(
+                            message: color,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () => setState(() {
+                                if (!_colors.add(color)) _colors.remove(color);
+                              }),
+                              child: SizedBox(
+                                width: 88,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 44,
+                                      height: 44,
+                                      padding: const EdgeInsets.all(5),
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: selected
+                                              ? AppTheme.green
+                                              : Colors.transparent,
+                                          width: 2,
+                                        ),
+                                      ),
+                                      child: DecoratedBox(
                                         decoration: BoxDecoration(
                                           shape: BoxShape.circle,
+                                          color: shade,
                                           border: Border.all(
-                                            color: _colors.contains(entry.key)
-                                                ? AppTheme.green
-                                                : Colors.transparent,
-                                            width: 2,
-                                          ),
-                                        ),
-                                        child: DecoratedBox(
-                                          decoration: BoxDecoration(
-                                            shape: BoxShape.circle,
-                                            color: entry.value,
+                                            color: AppTheme.border,
                                           ),
                                         ),
                                       ),
                                     ),
-                                  ),
+                                    Text(
+                                      color,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(fontSize: 11),
+                                    ),
+                                  ],
                                 ),
-                              )
-                              .toList(),
+                              ),
+                            ),
+                          ),
+                        );
+                      }).toList(),
                     ),
                     const SizedBox(height: 18),
                     const Text('Компани', style: TextStyle(fontSize: 12)),
@@ -335,10 +358,10 @@ class _FurnitureFilterScreenState extends State<FurnitureFilterScreen> {
                           value: '',
                           child: Text('Бүх компани'),
                         ),
-                        ...companies.map(
+                        ...companies.entries.map(
                           (company) => DropdownMenuItem(
-                            value: company,
-                            child: Text(company),
+                            value: company.key,
+                            child: Text(company.value),
                           ),
                         ),
                       ],

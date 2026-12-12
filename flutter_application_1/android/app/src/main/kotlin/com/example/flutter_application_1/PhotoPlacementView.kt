@@ -200,7 +200,9 @@ private class PhotoPlacementView(
             "/vendor/three/three.module.min.js", "/vendor/three/three.core.min.js",
             "/vendor/three/GLTFLoader.js", "/vendor/three/BufferGeometryUtils.js",
         )
-        private val models = setOf("bed", "sofa", "chair", "table")
+        private val models = setOf(
+            "woo_balance_chair", "sofa4_terra", "woo_lake_s_160", "woo_cover_round",
+        )
             .map { "/assets/assets/models/$it.glb" }.toSet()
     }
 }
