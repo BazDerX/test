@@ -1,3 +1,5 @@
+import 'furniture_test_fixtures.dart';
+
 import 'package:flutter/material.dart';
 
 import 'dart:async';
@@ -32,7 +34,8 @@ void main() {
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
-    final store = FurnitureStore()..addToCart('cloud-sofa');
+    final store = FurnitureStore(products: legacyTestFurniture)
+      ..addToCart('cloud-sofa');
     final service = PendingRequests();
     await tester.pumpWidget(
       MaterialApp(
@@ -68,12 +71,12 @@ void main() {
   });
   setUp(() => SharedPreferences.setMockInitialValues({}));
   test('Cart persists quantities, company and price snapshots; decrement stops at one', () async {
-    final store = FurnitureStore();
+    final store = FurnitureStore(products: legacyTestFurniture);
     store.addToCart('cloud-sofa');
     store.addToCart('cloud-sofa');
     store.addToCart('number-chair');
     await store.flushCart();
-    final restored = FurnitureStore();
+    final restored = FurnitureStore(products: legacyTestFurniture);
     await restored.loadCart();
     expect(restored.cartCount, 3);
     expect(restored.cartTotal, 3170000);
@@ -86,14 +89,15 @@ void main() {
     expect(restored.cart['cloud-sofa'], 1);
     restored.deleteCartItem('cloud-sofa');
     await restored.flushCart();
-    final again = FurnitureStore();
+    final again = FurnitureStore(products: legacyTestFurniture);
     await again.loadCart();
     expect(again.cartCount, 1);
   });
   test(
     'Local requests persist immutable prices and reject mixed companies',
     () async {
-      final store = FurnitureStore()..addToCart('cloud-sofa');
+      final store = FurnitureStore(products: legacyTestFurniture)
+        ..addToCart('cloud-sofa');
       await store.flushCart();
       final request = OrderRequest(
         orderId: 'r',
@@ -134,7 +138,7 @@ void main() {
   testWidgets(
     'Cart quantity controls, delete and company-specific request navigation',
     (tester) async {
-      final store = FurnitureStore()
+      final store = FurnitureStore(products: legacyTestFurniture)
         ..addToCart('cloud-sofa')
         ..addToCart('number-chair');
       await tester.pumpWidget(
@@ -162,7 +166,8 @@ void main() {
     testWidgets(
       'Order validation and ${failure ? 'failure' : 'local draft confirmation'}',
       (tester) async {
-        final store = FurnitureStore()..addToCart('cloud-sofa');
+        final store = FurnitureStore(products: legacyTestFurniture)
+          ..addToCart('cloud-sofa');
         await tester.pumpWidget(
           MaterialApp(
             theme: AppTheme.light,
@@ -237,7 +242,8 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final store = FurnitureStore()..addToCart('cloud-sofa');
+    final store = FurnitureStore(products: legacyTestFurniture)
+      ..addToCart('cloud-sofa');
     for (final screen in [
       ShoppingCartScreen(store: store),
       OrderRequestScreen(companyId: 'ger-studio', store: store),

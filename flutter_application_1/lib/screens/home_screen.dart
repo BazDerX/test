@@ -74,9 +74,12 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Padding(
           padding: EdgeInsets.only(left: i == 1 ? 7 : 0, right: i == 0 ? 7 : 0),
           child: FurnitureCard(
-            image: _furniture.products[i].imagePaths.first,
+            key: ValueKey(_furniture.products[i].id),
+            images: _furniture.products[i].imagePaths,
             name: _furniture.products[i].name,
-            price: '${formatMoney(_furniture.products[i].price)} ₮',
+            price: _furniture.products[i].hasKnownPrice
+                ? '${formatMoney(_furniture.products[i].price)} ₮'
+                : 'Үнэ тодорхойгүй',
             company: _furniture.products[i].company,
             has3DModel: _furniture.products[i].modelAvailable,
             favorite: _furniture.isFavorite(_furniture.products[i].id),

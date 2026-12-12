@@ -58,12 +58,8 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 class FurnitureArActivity : ComponentActivity() {
-    private enum class Furniture(val asset: String, val label: String) {
-        Sofa("sofa", "Буйдан"),
-        Bed("bed", "Ор"),
-        Chair("chair", "Сандал"),
-        Table("table", "Ширээ"),
-    }
+    private data class Furniture(val assetPath: String, val label: String, val productId: String?,
+        val widthM: Float?, val depthM: Float?, val heightM: Float?)
 
     private class Placement(
         val furniture: Furniture,
@@ -77,18 +73,23 @@ class FurnitureArActivity : ComponentActivity() {
 
     private val placements = mutableListOf<Placement>()
     private var nextNumber = 1
-    private var furniture = Furniture.Sofa
+    private var catalogModels = emptyList<Furniture>()
+    private lateinit var furniture: Furniture
     private var selected: Placement? = null
     private var pendingAnchor: AnchorNode? = null
     private var modelJob: Job? = null
     private var moving = false
     private var scene: ARSceneView? = null
+    private var arLighting: FurnitureArLighting? = null
     private var sceneLifecycle: LifecycleRegistry? = null
     private var resumed = false
     private var checking = false
     private var installRequested = false
     private var permissionRequested = false
     private var permissionDenied = false
+    private var depthOcclusionConfigured = false
+    private var diagnosticStart = 0L
+    private var diagnosticFrames = 0
     private var trackStatus = ""
     private var notice: String? = null
     private var rebuildingSelection = false
@@ -112,6 +113,24 @@ class FurnitureArActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val names = intent.getStringArrayListExtra("model_names") ?: arrayListOf<String>()
+        val paths = intent.getStringArrayListExtra("model_paths") ?: arrayListOf<String>()
+        if (names.isEmpty() || names.size != paths.size) {
+            Log.w("SanaaAR", "AR opened without a valid model catalog")
+            finish()
+            return
+        }
+        val ids = intent.getStringArrayListExtra("model_ids")
+        val widths = intent.getFloatArrayExtra("model_widths_m")
+        val depths = intent.getFloatArrayExtra("model_depths_m")
+        val heights = intent.getFloatArrayExtra("model_heights_m")
+        fun valid(values: FloatArray?, index: Int): Float? =
+            values?.getOrNull(index)?.takeIf { it.isFinite() && it > 0f }
+        catalogModels = names.indices.map { i ->
+            Furniture(paths[i], names[i], ids?.getOrNull(i)?.ifEmpty { null },
+                valid(widths, i), valid(depths, i), valid(heights, i))
+        }
+        furniture = catalogModels.first()
         installRequested = savedInstanceState?.getBoolean("ar_install_requested") == true
         createLayout()
         showStartup("ARCore дэмжлэгийг шалгаж байна…")
@@ -228,9 +247,13 @@ class FurnitureArActivity : ComponentActivity() {
         val view = object : ARSceneView(
             context = this@FurnitureArActivity,
             sharedActivity = this@FurnitureArActivity,
-            sessionConfiguration = { _, config ->
+            sessionConfiguration = { session, config ->
+                config.focusMode = Config.FocusMode.AUTO
                 config.planeFindingMode = Config.PlaneFindingMode.HORIZONTAL
                 config.instantPlacementMode = Config.InstantPlacementMode.DISABLED
+                config.lightEstimationMode = Config.LightEstimationMode.ENVIRONMENTAL_HDR
+                val depthSupported = session.isDepthModeSupported(Config.DepthMode.AUTOMATIC)
+                config.depthMode = if (depthSupported) Config.DepthMode.AUTOMATIC else Config.DepthMode.DISABLED
             },
             onSessionFailed = ::handleSceneFailure,
             onSessionUpdated = ::updateTracking,
@@ -251,7 +274,12 @@ class FurnitureArActivity : ComponentActivity() {
         scene = view
         view.arCore.checkAvailability = false
         view.arCore.checkCameraPermission = false
-        view.planeRenderer.isEnabled = false
+        // The pinned SceneView 2.3.0 includes a transparent shadow-only plane material.
+        view.view.setShadowingEnabled(true)
+        view.planeRenderer.isEnabled = true
+        view.planeRenderer.isVisible = false
+        view.planeRenderer.isShadowReceiver = true
+        arLighting = FurnitureArLighting(view)
         val registry = LifecycleRegistry(this)
         sceneLifecycle = registry
         // Attach with our registry so SceneView does not register with the activity twice.
@@ -277,6 +305,29 @@ class FurnitureArActivity : ComponentActivity() {
             centerPose.ty() < cameraY - 0.35f
 
     private fun updateTracking(session: Session, frame: Frame) {
+        // Configure the camera stream after the scene exists and the session has
+        // applied its actual depth mode. Unsupported devices keep normal rendering.
+        if (!depthOcclusionConfigured) {
+            scene?.cameraStream?.let { stream ->
+                val enabled = session.config.depthMode == Config.DepthMode.AUTOMATIC
+                stream.isDepthOcclusionEnabled = enabled
+                depthOcclusionConfigured = true
+                Log.i("SanaaAR", "Depth occlusion configured: $enabled")
+            }
+        }
+        arLighting?.update(frame)
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (diagnosticStart == 0L) diagnosticStart = now
+        diagnosticFrames++
+        if (now - diagnosticStart >= 10_000L) {
+            val fps = diagnosticFrames * 1000f / (now - diagnosticStart)
+            val heap = Runtime.getRuntime()
+            val usedMb = (heap.totalMemory() - heap.freeMemory()) / (1024 * 1024)
+            Log.i("SanaaAR", "FrameCallbacks/s=%.1f objects=%d JavaHeapMiB=%d nativeHeapMiB=%d".format(
+                fps, placements.size, usedMb, android.os.Debug.getNativeHeapAllocatedSize() / (1024 * 1024)))
+            diagnosticStart = now
+            diagnosticFrames = 0
+        }
         val camera = frame.camera
         val tracking = camera.trackingState == TrackingState.TRACKING
         val floor = tracking && session.getAllTrackables(Plane::class.java).any {
@@ -354,20 +405,30 @@ class FurnitureArActivity : ComponentActivity() {
         view.addChildNode(anchor)
         pendingAnchor = anchor
         showNotice("${choice.label} 3D загварыг ачаалж байна…")
+        val loadStarted = android.os.SystemClock.elapsedRealtime()
         modelJob = lifecycleScope.launch {
             var model: ModelNode? = null
             var transform: Node? = null
             var asset: com.google.android.filament.gltfio.FilamentAsset? = null
             try {
                 val assetPath = FlutterInjector.instance().flutterLoader()
-                    .getLookupKeyForAsset("assets/models/${choice.asset}.glb")
+                    .getLookupKeyForAsset(choice.assetPath)
                 val instance = requireNotNull(view.modelLoader.loadModelInstance(assetPath))
                 asset = instance.asset
                 val node = ModelNode(instance, autoAnimate = false).apply {
+                    isShadowCaster = true
                     // Authored +Y is up. Translate to the footprint center and ground the bounds.
                     position = Position(-center.x, halfExtent.y - center.y, -center.z)
                 }
                 model = node
+                Log.i("SanaaAR", "Loaded ${choice.assetPath} product=${choice.productId ?: "unknown"} in ${android.os.SystemClock.elapsedRealtime() - loadStarted}ms; bounds(m)=${node.extents}")
+                val expected = listOf(choice.widthM, choice.heightM, choice.depthM)
+                val actual = listOf(node.extents.x, node.extents.y, node.extents.z)
+                expected.forEachIndexed { index, size ->
+                    if (size != null && kotlin.math.abs(actual[index] - size) > kotlin.math.max(0.02f, size * 0.05f)) {
+                        Log.w("SanaaAR", "Model dimension mismatch axis=$index expected=${size}m actual=${actual[index]}m; authored scale retained")
+                    }
+                }
                 val pivot = Node(view.engine).apply { isTouchable = false }
                 transform = pivot
                 anchor.addChildNode(pivot)
@@ -424,7 +485,12 @@ class FurnitureArActivity : ComponentActivity() {
         placements.toList().forEach(::remove)
         selected = null
         moving = false
+        arLighting?.destroy()
+        arLighting = null
         scene = null
+        depthOcclusionConfigured = false
+        diagnosticStart = 0L
+        diagnosticFrames = 0
         sceneLifecycle = null
         view.lifecycle = null
         viewport.removeView(view)
@@ -493,9 +559,9 @@ class FurnitureArActivity : ComponentActivity() {
         root.addView(retry)
 
         catalog = spinner("Нэмэх загвар")
-        catalog.adapter = adapter(Furniture.entries.map { it.label })
+        catalog.adapter = adapter(catalogModels.map { it.label })
         catalog.onItemSelectedListener = onSelection {
-            val choice = Furniture.entries[it]
+            val choice = catalogModels[it]
             if (choice != furniture) {
                 furniture = choice
                 moving = false
@@ -522,6 +588,13 @@ class FurnitureArActivity : ComponentActivity() {
             button("↷ 15°") { rotate(15f) }.apply { contentDescription = "Баруун тийш 15 градус эргүүлэх" },
             button("−") { resize(-0.1f) }.apply { contentDescription = "Тавилгыг жижигрүүлэх" },
             button("+") { resize(0.1f) }.apply { contentDescription = "Тавилгыг томруулах" },
+            button("100%") {
+                selected?.let {
+                    it.scale = 1f
+                    it.transform.scale = Scale(1f, 1f, 1f)
+                    showNotice("${placementLabel(it)} · 100%")
+                }
+            }.apply { contentDescription = "Загварын анхны хэмжээг сэргээх" },
             button("Хасах") {
                 selected?.let(::remove)
                 select(null)

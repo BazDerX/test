@@ -7,14 +7,48 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/order_request.dart';
 
 import '../models/furniture.dart';
+import '../data/furniture_catalog.dart';
 
 /// Local catalog and session state. Replace catalog loading with a repository
 /// when the furniture backend is ready; UI does not depend on HTTP.
 class FurnitureStore extends ChangeNotifier {
   FurnitureStore({List<Furniture>? products})
-    : products = List.unmodifiable(products ?? sampleFurniture);
+    : products = List.unmodifiable(products ?? furnitureCatalog) {
+    final ids = <String>{};
+    for (final product in this.products) {
+      if (product.id.trim().isEmpty || !ids.add(product.id)) {
+        throw ArgumentError(
+          'Furniture IDs must be non-empty and unique: ${product.id}',
+        );
+      }
+    }
+  }
   static final instance = FurnitureStore();
   final List<Furniture> products;
+
+  /// Only records with a stable identifier and name are company entries.
+  Map<String, String> get catalogCompanies {
+    final result = <String, String>{};
+    for (final product in products) {
+      if (product.companyId.trim().isNotEmpty &&
+          product.company.trim().isNotEmpty) {
+        result.putIfAbsent(product.companyId, () => product.company);
+      }
+    }
+    return Map.unmodifiable(result);
+  }
+
+  List<String> get materials =>
+      (products
+          .expand((p) => p.material.split(','))
+          .map((s) => s.trim())
+          .where((s) => s.isNotEmpty && s != 'Тодорхойгүй')
+          .toSet()
+          .toList()
+        ..sort());
+
+  List<String> get colors =>
+      (products.expand((p) => p.colorGroups).toSet().toList()..sort());
   final Set<String> _favorites = {};
   final Map<String, int> _cart = {};
   final Map<String, int> _prices = {};
@@ -99,6 +133,7 @@ class FurnitureStore extends ChangeNotifier {
   void addToCart(String id) {
     if (!products.any((item) => item.id == id)) return;
     final item = products.firstWhere((p) => p.id == id);
+    if (!item.canPurchase) return;
     _prices.putIfAbsent(id, () => item.price);
     _companies.putIfAbsent(id, () => item.orderCompanyId);
     _cart.update(id, (quantity) => quantity + 1, ifAbsent: () => 1);
@@ -144,7 +179,14 @@ class FurnitureStore extends ChangeNotifier {
     return products
         .where(
           (item) =>
-              filters.matches(item) && item.name.toLowerCase().contains(search),
+              filters.matches(item) &&
+              [
+                item.name,
+                item.category,
+                item.company,
+                item.material,
+                item.color,
+              ].any((field) => field.toLowerCase().contains(search)),
         )
         .toList();
   }
@@ -153,7 +195,9 @@ class FurnitureStore extends ChangeNotifier {
     final result = matching(filters);
     if (_sort != FurnitureSort.recommended) {
       result.sort(
-        (a, b) => _sort == FurnitureSort.lowestPrice
+        (a, b) => a.hasKnownPrice != b.hasKnownPrice
+            ? (a.hasKnownPrice ? -1 : 1)
+            : _sort == FurnitureSort.lowestPrice
             ? a.price.compareTo(b.price)
             : b.price.compareTo(a.price),
       );
@@ -161,70 +205,3 @@ class FurnitureStore extends ChangeNotifier {
     return result;
   }
 }
-
-const sampleFurniture = [
-  Furniture(
-    id: 'cloud-sofa',
-    name: 'Үүл буйдан',
-    price: 1290000,
-    category: 'Буйдан',
-    company: 'Гэр студи',
-    companyId: 'ger-studio',
-    imagePaths: ['assets/images/sofa.png'],
-    description: 'Зөөлөн хэлбэр, дулаан мэдрэмж. Жижиг зочны өрөөнд зориулсан хоёр хүний тухтай буйдан.',
-    widthCm: 180,
-    depthCm: 86,
-    heightCm: 76,
-    material: 'Букле даавуу, царс мод',
-    color: 'Цөцгий',
-    warrantyMonths: 24,
-  ),
-  Furniture(
-    id: 'round-table',
-    name: 'Тойрог ширээ',
-    price: 389000,
-    category: 'Ширээ',
-    company: 'Гэр студи',
-    companyId: 'ger-studio',
-    imagePaths: ['assets/images/coffee_table.png'],
-    description: 'Байгалийн модны дулаан өнгөтэй дугуй ширээ. Амрах хэсэгт тохиромжтой авсаархан загвар.',
-    widthCm: 80,
-    depthCm: 80,
-    heightCm: 40,
-    material: 'Царс мод',
-    color: 'Модон',
-    warrantyMonths: 12,
-  ),
-  Furniture(
-    id: 'number-chair',
-    name: 'Номер сандал',
-    price: 590000,
-    category: 'Сандал',
-    company: 'Мод урлан',
-    companyId: 'mod-workshop',
-    imagePaths: ['assets/images/catalog_chair.png'],
-    description: 'Модон түшлэг, зөөлөн суудалтай амралтын сандал. Унших болон амрах буланд тохирно.',
-    widthCm: 66,
-    depthCm: 74,
-    heightCm: 80,
-    material: 'Царс мод, даавуу',
-    color: 'Цөцгий',
-    warrantyMonths: 18,
-  ),
-  Furniture(
-    id: 'ray-lamp',
-    name: 'Туяа гэрэл',
-    price: 189000,
-    category: 'Гэрэл',
-    company: 'Гэр студи',
-    companyId: 'ger-studio',
-    imagePaths: ['assets/images/catalog_lamp.png'],
-    description: 'Тасалгаанд зөөлөн дулаан гэрэл түгээх босоо гэрэл. Буйдан болон сандлын хажууд байрлуулахад тохиромжтой.',
-    widthCm: 35,
-    depthCm: 35,
-    heightCm: 155,
-    material: 'Мод, даавуу',
-    color: 'Модон',
-    warrantyMonths: 12,
-  ),
-];

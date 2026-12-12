@@ -9,14 +9,13 @@ import '../widgets/furniture_cart_button.dart';
 import '../widgets/furniture_navigation.dart';
 import '../widgets/primary_button.dart';
 import 'furniture_companies_screen.dart';
-import '../models/furniture_company.dart';
 
 class FurnitureDetailsScreen extends StatefulWidget {
   const FurnitureDetailsScreen({
     super.key,
     required this.product,
     this.store,
-    this.previewService = const UnavailableFurniturePreview(),
+    this.previewService = const ModelViewerFurniturePreview(),
   });
   final Furniture product;
   final FurnitureStore? store;
@@ -50,8 +49,6 @@ class _FurnitureDetailsScreenState extends State<FurnitureDetailsScreen> {
       ],
     ),
   );
-  String _cm(double value) =>
-      value == value.roundToDouble() ? '${value.toInt()}' : '$value';
   @override
   Widget build(BuildContext context) {
     final item = widget.product;
@@ -89,6 +86,8 @@ class _FurnitureDetailsScreenState extends State<FurnitureDetailsScreen> {
                             itemBuilder: (_, index) => Image.asset(
                               item.imagePaths[index],
                               fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) =>
+                                  const SizedBox.expand(),
                             ),
                           ),
                           Positioned(
@@ -167,7 +166,9 @@ class _FurnitureDetailsScreenState extends State<FurnitureDetailsScreen> {
                   ),
                   const SizedBox(height: 14),
                   Text(
-                    '${formatMoney(item.price)} ₮',
+                    item.hasKnownPrice
+                        ? '${formatMoney(item.price)} ₮'
+                        : 'Үнэ тодорхойгүй',
                     style: const TextStyle(
                       fontSize: 25,
                       color: AppTheme.green,
@@ -175,23 +176,21 @@ class _FurnitureDetailsScreenState extends State<FurnitureDetailsScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  TextButton.icon(
-                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                    onPressed: () => Navigator.push<void>(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => FurnitureCompaniesScreen(
-                          companyId: furnitureCompanies
-                              .where((c) => c.name == item.company)
-                              .firstOrNull
-                              ?.id,
-                          store: _store,
+                  if (item.company.isNotEmpty)
+                    TextButton.icon(
+                      style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                      onPressed: () => Navigator.push<void>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => FurnitureCompaniesScreen(
+                            companyId: item.companyId,
+                            store: _store,
+                          ),
                         ),
                       ),
+                      icon: const Icon(Icons.storefront_outlined, size: 18),
+                      label: Text('${item.company} · Компани үзэх →'),
                     ),
-                    icon: const Icon(Icons.storefront_outlined, size: 18),
-                    label: Text('${item.company} · Компани үзэх →'),
-                  ),
                   const SizedBox(height: 12),
                   Text(
                     item.description,
@@ -207,35 +206,38 @@ class _FurnitureDetailsScreenState extends State<FurnitureDetailsScreen> {
                     ),
                     child: Column(
                       children: [
-                        _spec(
-                          'Хэмжээ',
-                          '${_cm(item.widthCm)} × ${_cm(item.depthCm)} × ${_cm(item.heightCm)} см',
-                        ),
+                        _spec('Хэмжээ', item.dimensionText),
                         _spec('Материал', item.material),
                         _spec('Өнгө', item.color),
                         _spec(
                           'Баталгаат хугацаа',
-                          '${item.warrantyMonths} сар',
+                          item.warrantyMonths > 0
+                              ? '${item.warrantyMonths} сар'
+                              : 'Тодорхойгүй',
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(height: 18),
-                  PrimaryButton(
-                    label: '3D загварыг эргүүлж үзэх',
-                    secondary: true,
-                    onPressed: () =>
-                        widget.previewService.showModel(context, item),
-                  ),
-                  const SizedBox(height: 16),
+                  if (item.modelIsRepresentative)
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 12),
+                      child: Text(
+                        '3D загвар нь төлөөлөх жишээ бөгөөд бүтээгдэхүүнтэй яг ижил биш байж болно.',
+                        style: TextStyle(fontSize: 12, color: AppTheme.muted),
+                      ),
+                    ),
+                  if (item.modelAvailable) ...[
+                    PrimaryButton(
+                      label: '3D загварыг эргүүлж үзэх',
+                      secondary: true,
+                      onPressed: () =>
+                          widget.previewService.showModel(context, item),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                   LayoutBuilder(
                     builder: (context, constraints) {
-                      final ar = PrimaryButton(
-                        label: 'AR-аар турших',
-                        secondary: true,
-                        onPressed: () =>
-                            widget.previewService.placeInRoom(context, item),
-                      );
                       final cart = PrimaryButton(
                         label: 'Сагсанд нэмэх',
                         onPressed: () {
@@ -247,6 +249,18 @@ class _FurnitureDetailsScreenState extends State<FurnitureDetailsScreen> {
                           );
                         },
                       );
+                      if (!item.modelAvailable) {
+                        return item.canPurchase
+                            ? cart
+                            : const SizedBox.shrink();
+                      }
+                      final ar = PrimaryButton(
+                        label: 'AR-аар турших',
+                        secondary: true,
+                        onPressed: () =>
+                            widget.previewService.placeInRoom(context, item),
+                      );
+                      if (!item.canPurchase) return ar;
                       if (constraints.maxWidth < 340 ||
                           MediaQuery.textScalerOf(context).scale(14) > 18) {
                         return Column(

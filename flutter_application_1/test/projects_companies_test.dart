@@ -1,3 +1,6 @@
+import 'furniture_test_fixtures.dart';
+
+import 'package:flutter_application_1/services/furniture_store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -68,7 +71,7 @@ void main() {
         rotation: .4,
         layerOrder: 2,
       ),
-      PlacedFurniture(instanceId: '2', furnitureId: 'round-table'),
+      PlacedFurniture(instanceId: '2', furnitureId: '3d:woo_root'),
     ],
   );
   test('Projects persist paths and transforms, rename and delete', () async {
@@ -112,7 +115,7 @@ void main() {
       await tester.tap(card);
       await tester.pumpAndSettle();
       expect(find.byType(ProjectDetailsScreen), findsOneWidget);
-      expect(find.text('Тооцоолсон үнэ: 1,679,000 ₮'), findsOneWidget);
+      expect(find.text('Тооцоолсон үнэ: Тодорхойгүй'), findsOneWidget);
       await tester.ensureVisible(find.text('Өрөөг засварлах'));
       await tester.tap(find.text('Өрөөг засварлах'));
       await tester.pumpAndSettle();
@@ -124,10 +127,12 @@ void main() {
   testWidgets('Company search, empty state and company catalog filtering', (
     tester,
   ) async {
+    final store = FurnitureStore(products: legacyTestFurniture);
+    addTearDown(store.dispose);
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.light,
-        home: const FurnitureCompaniesScreen(),
+        home: FurnitureCompaniesScreen(store: store),
       ),
     );
     await tester.pumpAndSettle();

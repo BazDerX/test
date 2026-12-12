@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/furniture_company.dart';
-import '../models/furniture.dart';
 import '../services/furniture_store.dart';
 import '../widgets/design_screen_layout.dart';
 import '../widgets/furniture_navigation.dart';
@@ -23,12 +22,34 @@ class _CompaniesState extends State<FurnitureCompaniesScreen> {
   @override
   Widget build(BuildContext context) {
     final store = widget.store ?? FurnitureStore.instance;
-    final companies = furnitureCompanies
+    final companies = store.catalogCompanies.entries
+        .map((entry) {
+          final known = furnitureCompanies
+              .where((c) => c.id == entry.key)
+              .firstOrNull;
+          final product = store.products.firstWhere(
+            (p) => p.companyId == entry.key,
+          );
+          return FurnitureCompany(
+            id: entry.key,
+            name: entry.value,
+            location: known?.location ?? '',
+            cover:
+                known?.cover ??
+                (product.imagePaths.isEmpty ? '' : product.imagePaths.first),
+            description: known?.description ?? '',
+            address: known?.address ?? '',
+            phone: known?.phone,
+            verified: known?.verified ?? false,
+          );
+        })
         .where(
           (c) =>
               (widget.companyId == null || c.id == widget.companyId) &&
-              (c.name.toLowerCase().contains(query.toLowerCase()) ||
-                  c.location.toLowerCase().contains(query.toLowerCase())) &&
+              (c.name.toLowerCase().contains(query.trim().toLowerCase()) ||
+                  c.location.toLowerCase().contains(
+                    query.trim().toLowerCase(),
+                  )) &&
               (location == 'Бүгд' || c.location.contains(location)),
         )
         .toList();
@@ -65,7 +86,7 @@ class _CompaniesState extends State<FurnitureCompaniesScreen> {
         if (companies.isEmpty) const Text('Тохирох компани олдсонгүй.'),
         ...companies.map((c) {
           final products = store.products
-              .where((p) => p.company == c.name)
+              .where((p) => p.companyId == c.id)
               .toList();
           return Container(
             margin: const EdgeInsets.only(bottom: 20),
@@ -82,7 +103,13 @@ class _CompaniesState extends State<FurnitureCompaniesScreen> {
                   borderRadius: BorderRadius.circular(16),
                   child: AspectRatio(
                     aspectRatio: 1.5,
-                    child: Image.asset(c.cover, fit: BoxFit.cover),
+                    child: c.cover.isEmpty
+                        ? const SizedBox.expand()
+                        : Image.asset(
+                            c.cover,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => const SizedBox.expand(),
+                          ),
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -112,8 +139,7 @@ class _CompaniesState extends State<FurnitureCompaniesScreen> {
                 PrimaryButton(
                   label: 'Тавилгуудыг үзэх · ${products.length}',
                   onPressed: () {
-                    store.applyFilters(FurnitureFilters(company: c.name));
-                    store.setQuery('');
+                    store.applyFilters(store.filters.withCompanyId(c.id));
                     Navigator.push<void>(
                       context,
                       MaterialPageRoute(

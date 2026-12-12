@@ -181,7 +181,7 @@ class ProjectDetailsScreen extends StatelessWidget {
                     ),
                     title: Text(item.name),
                     subtitle: Text(
-                      '${item.color} · ${item.widthCm} × ${item.depthCm} × ${item.heightCm} см\n${formatMoney(item.price)} ₮',
+                      '${item.color} · ${item.dimensionText}\n${formatMoney(item.price)} ₮',
                     ),
                     onTap: () => Navigator.push<void>(
                       context,
