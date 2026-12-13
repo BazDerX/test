@@ -7,7 +7,6 @@ import com.google.ar.core.Frame
 import com.google.ar.core.LightEstimate
 import dev.romainguy.kotlin.math.Float4
 import io.github.sceneview.ar.ARSceneView
-import io.github.sceneview.environment.Environment
 import io.github.sceneview.math.Direction
 import io.github.sceneview.node.LightNode
 import kotlin.math.exp
@@ -15,9 +14,13 @@ import kotlin.math.sqrt
 
 /** Owns its lights and keeps SceneView's camera background and neutral reflections. */
 class FurnitureArLighting(private val sceneView: ARSceneView) {
-    // This activity creates an unshared ARSceneView; reuse its default neutral IBL.
+    // ARSceneView 2.3.0 creates its default AR environment without an indirect light.
     private val originalEnvironment = sceneView.environment
-    private val neutral = originalEnvironment.indirectLight
+    private val neutralEnvironment = sceneView.environmentLoader.createKTX1Environment(
+        "environments/neutral/neutral_ibl.ktx", null,
+    )
+    private val neutral = checkNotNull(neutralEnvironment.indirectLight)
+    private val neutralReflections = neutral.reflectionsTexture
     private var estimatedIndirect: IndirectLight? = null
     private val fill: LightNode
     private val main = sceneView.mainLightNode
@@ -35,8 +38,9 @@ class FurnitureArLighting(private val sceneView: ARSceneView) {
         // SceneView 2.3.0 multiplies the current light by each estimate; keep an immutable baseline.
         sceneView.lightEstimator?.isEnabled = false
         main?.isShadowCaster = true
-        sceneView.environment = Environment(indirectLight = neutral, skybox = null)
-        originalEnvironment.skybox?.let(sceneView.engine::destroySkybox)
+        neutral.intensity = 30_000f
+        sceneView.environment = neutralEnvironment
+        sceneView.environmentLoader.destroyEnvironment(originalEnvironment)
         fill = LightNode(sceneView.engine, LightManager.Type.DIRECTIONAL) {
             color(1f, 1f, 1f)
             intensity(18_000f)
@@ -44,7 +48,7 @@ class FurnitureArLighting(private val sceneView: ARSceneView) {
             castShadows(false)
         }
         sceneView.addChildNode(fill)
-        Log.i("SanaaAR", "Lighting: neutral fallback; ARCore HDR direct and ambient enabled")
+        Log.i("SanaaAR", "Lighting: explicit neutral KTX reflections and irradiance; ARCore HDR direct and ambient enabled")
     }
 
     fun update(frame: Frame) {
@@ -122,8 +126,7 @@ class FurnitureArLighting(private val sceneView: ARSceneView) {
     }
 
     private fun updateAmbient(estimate: LightEstimate) {
-        val reference = neutral ?: return
-        val reflections = reference.reflectionsTexture ?: return
+        val reflections = neutralReflections ?: return
         val sh = estimate.environmentalHdrAmbientSphericalHarmonics
         if (sh.size != 27 || sh.any { !it.isFinite() || kotlin.math.abs(it) > 100f } ||
             sh.take(3).all { it <= 0.0001f }) return
@@ -131,11 +134,13 @@ class FurnitureArLighting(private val sceneView: ARSceneView) {
         val factors = floatArrayOf(0.282095f, -0.325735f, 0.325735f, -0.325735f, 0.273137f, -0.273137f, 0.078848f, -0.273137f, 0.136569f)
         val previous = filteredSh
         val filtered = FloatArray(27) { index ->
-            val value = sh[index] * factors[index / 3]
+            // Mix in a neutral DC term so a weak or strongly directional estimate cannot
+            // take away all diffuse fill. Keep the neutral studio cubemap for PBR reflections.
+            val value = sh[index] * factors[index / 3] * 0.65f + if (index < 3) 0.12f else 0f
             if (previous == null) value else previous[index] + (value - previous[index]) * 0.35f
         }
         val replacement = IndirectLight.Builder().reflections(reflections).irradiance(3, filtered)
-            .intensity(reference.intensity).build(sceneView.engine)
+            .intensity(neutral.intensity).build(sceneView.engine)
         sceneView.indirectLight = replacement
         estimatedIndirect?.let(sceneView.engine::destroyIndirectLight)
         estimatedIndirect = replacement
@@ -148,6 +153,8 @@ class FurnitureArLighting(private val sceneView: ARSceneView) {
         sceneView.indirectLight = null
         estimatedIndirect?.let(sceneView.engine::destroyIndirectLight)
         estimatedIndirect = null
-        neutral?.let(sceneView.engine::destroyIndirectLight)
+        sceneView.environment = io.github.sceneview.environment.Environment()
+        sceneView.environmentLoader.destroyEnvironment(neutralEnvironment)
+        neutralReflections?.let(sceneView.engine::destroyTexture)
     }
 }

@@ -23,6 +23,9 @@ void main() {
         (p) => p.id == model.productId,
       );
       expect(model.assetPath, product.model3DPath);
+      expect(model.thumbnailPath, product.imagePaths.first);
+      expect(model.category, product.category);
+      expect(model.modelIsRepresentative, product.modelIsRepresentative);
       if (product.modelIsRepresentative) {
         expect(
           [model.widthCm, model.depthCm, model.heightCm],
@@ -133,15 +136,32 @@ void main() {
       'name': 'WOO Root',
       'productId': '3d:woo_root',
       'assetPath': 'assets/models/woo_root.glb',
+      'thumbnailPath': 'assets/images/woo_root.jpeg',
+      'category': 'Ширээ',
+      'dimensionsVerified': false,
+      'dimensionsEstimated': false,
+      'modelIsRepresentative': false,
     });
     expect(models.singleWhere((m) => m['productId'] == '3d:woo_lake_s_160'), {
       'name': 'WOO Lake S 160',
       'productId': '3d:woo_lake_s_160',
       'assetPath': 'assets/models/woo_lake_s_160.glb',
+      'thumbnailPath': 'assets/images/bed-lakes.jpg',
+      'category': 'Ор',
+      'dimensionsVerified': true,
+      'dimensionsEstimated': false,
+      'modelIsRepresentative': false,
       'widthM': 1.76,
       'depthM': 2.38,
       'heightM': 0.82,
     });
+    final chair = models.singleWhere(
+      (m) => m['productId'] == '3d:woo_balance_chair',
+    );
+    expect(chair, containsPair('dimensionsVerified', true));
+    expect(chair, containsPair('widthM', 0.64));
+    expect(chair, containsPair('depthM', 0.535));
+    expect(chair, containsPair('heightM', 0.69));
     expect(find.byType(FurnitureModelCatalogScreen), findsNothing);
     expect(tester.takeException(), isNull);
   }, variant: const TargetPlatformVariant({TargetPlatform.android}));
