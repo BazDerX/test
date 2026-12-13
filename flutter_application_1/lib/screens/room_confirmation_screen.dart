@@ -3,14 +3,14 @@ import 'package:flutter/material.dart';
 
 import '../models/room_design_project.dart';
 import '../models/design_preferences.dart';
+import '../services/ai_api_service.dart';
 import '../services/room_image_service.dart';
 import '../services/design_draft_store.dart';
 import '../widgets/design_screen_layout.dart';
-import '../widgets/primary_button.dart';
 import '../widgets/room_image_preview.dart';
 import '../widgets/room_progress_indicator.dart';
 import '../theme/app_theme.dart';
-import 'ai_interior_screen.dart';
+import 'furniture_removal_screen.dart';
 import 'room_scan_screen.dart';
 import 'style_selection_screen.dart';
 
@@ -19,15 +19,18 @@ class RoomConfirmationScreen extends StatefulWidget {
     super.key,
     required this.image,
     this.imageService,
+    this.api,
   });
   final RoomImage image;
   final RoomImageService? imageService;
+  final AiApiService? api;
   @override
   State<RoomConfirmationScreen> createState() => _RoomConfirmationScreenState();
 }
 
 class _RoomConfirmationScreenState extends State<RoomConfirmationScreen> {
   late RoomDesignProject _draft = RoomDesignProject(sourceImage: widget.image);
+  RoomDesignProject? _generationDraft, _furnitureDraft;
   bool _busy = true;
   String? _error;
   @override
@@ -85,12 +88,13 @@ class _RoomConfirmationScreenState extends State<RoomConfirmationScreen> {
             )
           : await service.pickFromGallery();
       if (image != null && mounted) {
-        setState(
-          () => _draft = RoomDesignProject(
+        setState(() {
+          _draft = RoomDesignProject(
             sourceImage: image,
             preferences: _draft.preferences,
-          ),
-        );
+          );
+          _generationDraft = _furnitureDraft = null;
+        });
         await _validate();
       }
     } catch (_) {
@@ -106,13 +110,26 @@ class _RoomConfirmationScreenState extends State<RoomConfirmationScreen> {
     }
   }
 
-  Future<void> _continue({bool removeFurniture = false}) async {
+  Future<void> _continue(DesignWorkflow workflow) async {
+    final RoomDesignProject draft;
+    if (workflow == DesignWorkflow.generation) {
+      final source = _furnitureDraft ?? _draft;
+      draft = _generationDraft ??= _draft.fromSource(workflow);
+      draft.reuseUploadedSource(source);
+    } else {
+      final source = _generationDraft ?? _draft;
+      draft = _furnitureDraft ??= _draft.fromSource(workflow);
+      draft.reuseUploadedSource(source);
+    }
+    draft.preferences = draft.preferences.copyWith(
+      roomType: _draft.preferences.roomType,
+    );
     setState(() => _busy = true);
     try {
       try {
-        await DesignDraftStore.save(_draft);
+        await DesignDraftStore.save(draft);
       } catch (_) {
-        if (!kIsWeb || !removeFurniture) rethrow;
+        if (!kIsWeb) rethrow;
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -127,9 +144,9 @@ class _RoomConfirmationScreenState extends State<RoomConfirmationScreen> {
         await Navigator.push<void>(
           context,
           MaterialPageRoute(
-            builder: (_) => removeFurniture
-                ? AiInteriorScreen(draft: _draft)
-                : StyleSelectionScreen(draft: _draft),
+            builder: (_) => workflow == DesignWorkflow.generation
+                ? StyleSelectionScreen(draft: draft, api: widget.api)
+                : FurnitureRemovalScreen(draft: draft, api: widget.api),
           ),
         );
       }
@@ -146,6 +163,43 @@ class _RoomConfirmationScreenState extends State<RoomConfirmationScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Widget _workflowCard({
+    required DesignWorkflow workflow,
+    required IconData icon,
+    required String title,
+    required String subtitle,
+  }) {
+    final generation = workflow == DesignWorkflow.generation;
+    final foreground = generation ? Colors.white : AppTheme.ink;
+    return Card(
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      color: generation ? AppTheme.green : Colors.white,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: generation ? AppTheme.green : AppTheme.border),
+      ),
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 12,
+        ),
+        leading: Icon(icon, color: foreground),
+        title: Text(
+          title,
+          style: TextStyle(color: foreground, fontWeight: FontWeight.w600),
+        ),
+        subtitle: Text(
+          subtitle,
+          style: TextStyle(color: generation ? Colors.white : AppTheme.muted),
+        ),
+        trailing: Icon(Icons.chevron_right, color: foreground),
+        onTap: _busy || _error != null ? null : () => _continue(workflow),
+      ),
+    );
   }
 
   @override
@@ -238,17 +292,18 @@ class _RoomConfirmationScreenState extends State<RoomConfirmationScreen> {
         ),
       ),
       const SizedBox(height: 20),
-      PrimaryButton(
-        label: 'Үргэлжлүүлэх',
-        onPressed: _busy || _error != null ? null : _continue,
+      _workflowCard(
+        workflow: DesignWorkflow.generation,
+        icon: Icons.auto_awesome_outlined,
+        title: 'AI-аар интерьер үүсгэх',
+        subtitle: 'Хүссэн интерьерээ бичиж AI-аар бүтээх',
       ),
       const SizedBox(height: 12),
-      PrimaryButton(
-        label: 'AI-аар тавилга арилгах',
-        secondary: true,
-        onPressed: _busy || _error != null
-            ? null
-            : () => _continue(removeFurniture: true),
+      _workflowCard(
+        workflow: DesignWorkflow.furniture,
+        icon: Icons.chair_outlined,
+        title: 'Өөрөө тавилга байрлуулах',
+        subtitle: 'Тавилгаа арилгаад 3D тавилга байрлуулах',
       ),
     ],
   );

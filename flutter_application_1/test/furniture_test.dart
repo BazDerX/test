@@ -2,7 +2,6 @@ import 'package:flutter_application_1/data/furniture_catalog.dart';
 
 import 'furniture_test_fixtures.dart';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -18,9 +17,7 @@ void main() {
   test(
     'Catalog combines search, price, dimensions, material, color and company',
     () {
-      final store = FurnitureStore(
-        products: legacyTestFurniture,
-      );
+      final store = FurnitureStore(products: legacyTestFurniture);
       addTearDown(() async {
         await store.flushCart();
         store.dispose();
@@ -98,8 +95,6 @@ void main() {
   testWidgets(
     'Listing opens correct details and synchronizes favorite and cart',
     (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-      addTearDown(() => debugDefaultTargetPlatformOverride = null);
       final store = FurnitureStore(
         products: [...furnitureCatalog, ...legacyTestFurniture],
       );
@@ -139,6 +134,7 @@ void main() {
       expect(find.text('Тохирох тавилга олдсонгүй.'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
+    variant: const TargetPlatformVariant({TargetPlatform.linux}),
   );
 
   testWidgets('Filters apply, retain values, reject inverted prices and reset', (

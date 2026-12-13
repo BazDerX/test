@@ -18,8 +18,9 @@ Set<String> furnitureColorGroups(String description) {
     if (part.contains('саарал')) groups.add('Саарал');
     if (part.contains('хар') &&
         !part.contains('хар хүрэн') &&
-        !part.contains('хар бор'))
+        !part.contains('хар бор')) {
       groups.add('Хар');
+    }
     if (pink) groups.add('Ягаан');
     if (part.contains('цагаан') ||
         part.contains('цөцгий') ||

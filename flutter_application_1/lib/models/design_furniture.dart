@@ -33,14 +33,4 @@ class DesignFurniture {
     }
     return result;
   }
-
-  static int? total(List<DesignFurniture>? items) {
-    if (items == null || items.any((item) => item.unitPrice == null)) {
-      return null;
-    }
-    return items.fold<int>(
-      0,
-      (sum, item) => sum + item.quantity * item.unitPrice!,
-    );
-  }
 }

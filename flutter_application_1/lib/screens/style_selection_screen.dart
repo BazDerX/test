@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/design_preferences.dart';
 import '../models/room_design_project.dart';
+import '../services/ai_api_service.dart';
 import '../services/design_draft_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/design_screen_layout.dart';
@@ -10,8 +11,9 @@ import '../widgets/room_progress_indicator.dart';
 import 'ai_interior_screen.dart';
 
 class StyleSelectionScreen extends StatefulWidget {
-  const StyleSelectionScreen({super.key, required this.draft});
+  const StyleSelectionScreen({super.key, required this.draft, this.api});
   final RoomDesignProject draft;
+  final AiApiService? api;
   @override
   State<StyleSelectionScreen> createState() => _StyleSelectionScreenState();
 }
@@ -41,7 +43,9 @@ class _StyleSelectionScreenState extends State<StyleSelectionScreen> {
     if (!mounted) return;
     await Navigator.push<void>(
       context,
-      MaterialPageRoute(builder: (_) => AiInteriorScreen(draft: widget.draft)),
+      MaterialPageRoute(
+        builder: (_) => AiInteriorScreen(draft: widget.draft, api: widget.api),
+      ),
     );
     if (mounted) setState(() => _busy = false);
   }
@@ -50,7 +54,7 @@ class _StyleSelectionScreenState extends State<StyleSelectionScreen> {
   Widget build(BuildContext context) => DesignScreenLayout(
     title: 'Таны хэв маяг',
     children: [
-      const RoomProgressIndicator(step: 2),
+      const RoomProgressIndicator(workflow: DesignWorkflow.generation, step: 2),
       const SizedBox(height: 22),
       const Text(
         'Танд ямар орон зай таалагддаг вэ?',
@@ -186,58 +190,9 @@ class _StyleSelectionScreenState extends State<StyleSelectionScreen> {
         'Сонгосон: ${DesignPreferences.palettes[_prefs.palette]} · Байгалийн дулаан өнгө',
         style: const TextStyle(fontSize: 12, color: AppTheme.muted),
       ),
-      const SizedBox(height: 20),
-      Container(
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Таны төсөв',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              '${formatMoney(_prefs.budget)} ₮',
-              style: const TextStyle(
-                fontSize: 28,
-                color: AppTheme.green,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            Slider(
-              value: _prefs.budget.toDouble(),
-              min: 500000,
-              max: 5000000,
-              divisions: 90,
-              semanticFormatterCallback: (v) =>
-                  '${formatMoney(v.round())} төгрөг',
-              onChanged: (v) => _update(_prefs.copyWith(budget: v.round())),
-              onChangeEnd: (_) => _save(),
-            ),
-            const Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  '500,000 ₮',
-                  style: TextStyle(fontSize: 10, color: AppTheme.muted),
-                ),
-                Text(
-                  '5,000,000 ₮',
-                  style: TextStyle(fontSize: 10, color: AppTheme.muted),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-      const SizedBox(height: 20),
+      const SizedBox(height: 24),
       PrimaryButton(
-        label: 'AI тохижуулалт руу',
+        label: 'Интерьерээ тайлбарлах',
         loading: _busy,
         onPressed: _next,
       ),

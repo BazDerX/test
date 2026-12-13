@@ -47,23 +47,21 @@ class ProjectDetailsScreen extends StatelessWidget {
           children: [Text('Төсөл олдсонгүй.')],
         );
       }
-      final products = FurnitureStore.instance.products;
       final hasGlbEditor =
           supportsGlbPhotoEditor &&
-          p.backgroundImageId != null &&
-          p.backgroundImageId != p.sourceImageId &&
-          p.emptyPath != null;
+          p.emptyPath != null &&
+          (p.id.startsWith('local-placement-') ||
+              p.id.startsWith('local-removal-') ||
+              (p.backgroundImageId != null &&
+                  p.backgroundImageId != p.sourceImageId));
       final lines = p.placements
           .map(
             (place) => (
               place,
-              products
-                  .where((item) => item.id == place.furnitureId)
-                  .firstOrNull,
+              FurnitureStore.instance.projectProduct(place.furnitureId),
             ),
           )
           .toList();
-      final total = lines.fold<int>(0, (n, line) => n + (line.$2?.price ?? 0));
       return DesignScreenLayout(
         title: 'Төслийн дэлгэрэнгүй',
         bottomNavigationBar: const ProjectNavigation(),
@@ -104,22 +102,20 @@ class ProjectDetailsScreen extends StatelessWidget {
             secondary: true,
             onPressed: () => _action(context, () async {
               final source = await ProjectImage.read(p.originalPath);
-              final background = await ProjectImage.read(p.emptyPath);
               if (source == null) throw StateError('image');
               final draft =
                   RoomDesignProject(
                       sourceImage: source,
                       preferences: p.preferences,
+                      workflow: DesignWorkflow.generation,
                     )
-                    ..projectId = p.id
                     ..roomId = p.sourceImageId.isEmpty ? null : p.roomId
-                    ..sourceImageId = p.sourceImageId
-                    ..workingImageId = background == null
-                        ? p.sourceImageId
-                        : p.backgroundImageId ?? p.sourceImageId;
-              draft.workingImage = draft.roomId == null
-                  ? source
-                  : background ?? source;
+                    ..sourceImageId = p.sourceImageId.isEmpty
+                        ? null
+                        : p.sourceImageId
+                    ..workingImageId = p.sourceImageId.isEmpty
+                        ? null
+                        : p.sourceImageId;
               if (context.mounted) {
                 await Navigator.push<void>(
                   context,
@@ -181,7 +177,7 @@ class ProjectDetailsScreen extends StatelessWidget {
                     ),
                     title: Text(item.name),
                     subtitle: Text(
-                      '${item.color} · ${item.dimensionText}\n${formatMoney(item.price)} ₮',
+                      '${item.color} · ${item.dimensionText}\n${item.hasKnownPrice ? '${formatMoney(item.price)} ₮' : 'Үнэ тодорхойгүй'}',
                     ),
                     onTap: () => Navigator.push<void>(
                       context,
@@ -191,11 +187,6 @@ class ProjectDetailsScreen extends StatelessWidget {
                     ),
                   );
           }),
-          const Divider(),
-          Text(
-            'Тооцоолсон үнэ: ${lines.any((line) => line.$2 == null) ? 'Тодорхойгүй' : '${formatMoney(total)} ₮'}',
-            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
-          ),
           const SizedBox(height: 24),
           Container(
             padding: const EdgeInsets.all(20),

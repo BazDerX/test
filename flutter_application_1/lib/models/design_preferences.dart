@@ -32,8 +32,7 @@ class DesignPreferences {
     'gray': Color(0xFFD9D9D2),
     'forest': Color(0xFF345346),
   };
-  String get summary =>
-      '${styles[style]} · ${palettes[palette]} · Төсөв ${formatMoney(budget)} ₮';
+  String get summary => '${styles[style]} · ${palettes[palette]}';
   Map<String, dynamic> toJson() => {
     'room_type': roomType,
     'style': style,

@@ -162,7 +162,10 @@ class _AiProcessingScreenState extends State<AiProcessingScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const RoomProgressIndicator(step: 3),
+                  const RoomProgressIndicator(
+                    workflow: DesignWorkflow.generation,
+                    step: 4,
+                  ),
                   const SizedBox(height: 24),
                   ClipRRect(
                     borderRadius: BorderRadius.circular(16),
@@ -203,47 +206,19 @@ class _AiProcessingScreenState extends State<AiProcessingScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      Chip(
-                        label: Text(
-                          DesignPreferences.styles[widget
-                                  .draft
-                                  .preferences
-                                  .style] ??
-                              widget.draft.preferences.style,
-                          style: const TextStyle(color: Colors.white),
-                        ),
-                        backgroundColor: AppTheme.green,
-                        side: BorderSide.none,
-                      ),
-                      Chip(
-                        label: Text(
-                          '${formatMoney(widget.draft.preferences.budget)} ₮',
-                        ),
-                        backgroundColor: Colors.white,
-                        side: const BorderSide(color: AppTheme.border),
-                      ),
-                    ],
+                  Chip(
+                    label: Text(
+                      DesignPreferences.styles[widget
+                              .draft
+                              .preferences
+                              .style] ??
+                          widget.draft.preferences.style,
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                    backgroundColor: AppTheme.green,
+                    side: BorderSide.none,
                   ),
                   const SizedBox(height: 12),
-                  _stage(
-                    'Өрөөний бүтцийг таньсан',
-                    _job?.parameters['structure_recognized'] == true,
-                  ),
-                  _stage(
-                    'Хуучин тавилгыг арилгасан',
-                    widget.draft.cleaned ||
-                        _job?.parameters['furniture_removed'] == true,
-                  ),
-                  _stage(
-                    'Тавилга, өнгийг зохицуулж байна',
-                    false,
-                    active: _error == null && _job?.status == 'running',
-                  ),
-                  const SizedBox(height: 16),
                   if (_error == null)
                     TweenAnimationBuilder<double>(
                       tween: Tween(
@@ -292,38 +267,6 @@ class _AiProcessingScreenState extends State<AiProcessingScreen> {
           ),
         ),
       ),
-    ),
-  );
-
-  Widget _stage(String label, bool complete, {bool active = false}) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 10),
-    child: Row(
-      children: [
-        if (active)
-          const SizedBox(
-            width: 20,
-            height: 20,
-            child: CircularProgressIndicator(strokeWidth: 1.5),
-          )
-        else
-          Icon(
-            complete
-                ? Icons.check_circle_outline
-                : Icons.radio_button_unchecked,
-            size: 20,
-            color: complete ? AppTheme.green : AppTheme.muted,
-          ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              color: active ? AppTheme.green : AppTheme.muted,
-            ),
-          ),
-        ),
-      ],
     ),
   );
 }

@@ -47,6 +47,8 @@ class Database:
             if row is None:
                 return
             data = json.loads(row['data'])
+            if values.get('status') == 'cancelled' and data.get('status') not in {'queued', 'running'}:
+                return
             if data.get('status') == 'cancelled' and values.get('status') != 'cancelled':
                 return
             data.update(values)

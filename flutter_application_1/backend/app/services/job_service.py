@@ -34,10 +34,13 @@ class JobService:
             self.db.update(job_id, owner, status='running')
             request = GenerateRequest(**job['request'])
             record, image = self.images.source(request.room_id, owner, request.image_id)
-            if request.mask_ids:
+            furniture_removed = record['kind'] == 'cleaned'
+            if request.mask_ids and not furniture_removed:
                 mask = self.images.combine_masks(request.room_id, owner, record, request.mask_ids, dilation=5)
                 image, _ = self.removal.remove(image, mask, request.seed)
+                furniture_removed = True
             result, parameters = self.generation.generate(image, request, progress)
+            parameters.update(furniture_removed=furniture_removed, input_image_id=record['id'])
             progress(None, 'Үр дүнг хадгалж байна.')
             asset = self.images.save(owner, result, 'generated', request.room_id, parameters)
             self.db.update(job_id, owner, status='completed', progress=1.0, output_image_id=asset['id'], parameters=parameters, message='Тохижуулалт бэлэн боллоо.')

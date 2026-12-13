@@ -10,11 +10,13 @@ import 'style_selection_screen.dart';
 import 'projects_screen.dart';
 import '../services/furniture_store.dart';
 import '../models/design_preferences.dart';
+import '../models/room_design_project.dart';
 import '../widgets/furniture_cart_button.dart';
 import 'furniture_listing_screen.dart';
 import 'furniture_details_screen.dart';
 import 'profile_screen.dart';
 import 'furnish_options.dart';
+import 'furniture_removal_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, this.initialTab = 0});
@@ -32,9 +34,23 @@ class _HomeScreenState extends State<HomeScreen> {
     if (draft == null) {
       Navigator.pushNamed(context, '/room-design');
     } else {
+      if (draft.workflow == null) {
+        final hasRemoval =
+            draft.cleaned ||
+            draft.masks.isNotEmpty ||
+            draft.acceptedMaskIds.isNotEmpty;
+        draft.workflow = hasRemoval
+            ? DesignWorkflow.furniture
+            : DesignWorkflow.generation;
+        if (hasRemoval) draft.previousJobIds.clear();
+      }
       Navigator.push<void>(
         context,
-        MaterialPageRoute(builder: (_) => StyleSelectionScreen(draft: draft)),
+        MaterialPageRoute(
+          builder: (_) => draft.workflow == DesignWorkflow.furniture
+              ? FurnitureRemovalScreen(draft: draft)
+              : StyleSelectionScreen(draft: draft),
+        ),
       );
     }
   }

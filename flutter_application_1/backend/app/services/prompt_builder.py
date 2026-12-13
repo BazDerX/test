@@ -3,9 +3,21 @@ PALETTES = {'beige': 'sand beige and cream', 'sage': 'sage green and neutral lin
 NEGATIVE = 'floating furniture, distorted architecture, blocked windows, warped doors, unrealistic perspective, text, watermark, clutter'
 
 
-def build_prompt(request):
+def build_prompt(request, tokenizer):
     room = 'living room' if request.room_type == 'living' else 'bedroom'
-    return (f'Photorealistic interior redesign of the input {room}. {STYLES[request.style]}. '
-            f'Color palette: {PALETTES[request.palette]}. Preserve camera perspective, windows and door placement, '
-            f'wall and floor geometry as much as possible. Practical grounded furniture. '
-            f'Planning budget {request.budget} MNT, not a product price quotation. User instructions: {request.prompt}')
+    prefix = (f'Photorealistic {room}, {STYLES[request.style]}, '
+              f'{PALETTES[request.palette]}.')
+    description = request.prompt.strip()
+    prompt = f'{prefix} {description}'
+    if len(tokenizer(prompt, verbose=False).input_ids) <= tokenizer.model_max_length:
+        return prompt
+    # Keep the user's original text and count CLIP's special tokens as well.
+    low, high = 0, len(description)
+    while high - low > 1:
+        midpoint = (low + high) // 2
+        candidate = f'{prefix} {description[:midpoint]}'
+        if len(tokenizer(candidate, verbose=False).input_ids) <= tokenizer.model_max_length:
+            low = midpoint
+        else:
+            high = midpoint
+    return f'{prefix} {description[:low]}'.rstrip()

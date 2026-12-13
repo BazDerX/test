@@ -45,7 +45,6 @@ class _AiResultScreenState extends State<AiResultScreen> {
       widget.job.parameters['room_name'] as String? ??
       'Миний ${widget.draft.preferences.roomType == 'living' ? 'зочны' : 'унтлагын'} өрөө';
   List<DesignFurniture>? get _furniture => DesignFurniture.fromJob(widget.job);
-  int? get _total => DesignFurniture.total(_furniture);
 
   void _viewFurniture() => Navigator.push<void>(
     context,
@@ -85,7 +84,7 @@ class _AiResultScreenState extends State<AiResultScreen> {
             jobId: widget.job.id,
             sourceImageId: saved.sourceImageId,
             outputImageId: saved.outputImageId,
-            preferences: widget.draft.preferences,
+            preferences: saved.preferences,
             created: saved.created,
             roomId: widget.draft.roomId,
             backgroundImageId: widget.draft.workingImageId,
@@ -176,7 +175,7 @@ class _AiResultScreenState extends State<AiResultScreen> {
       },
     ),
     children: [
-      const RoomProgressIndicator(step: 4),
+      const RoomProgressIndicator(workflow: DesignWorkflow.generation, step: 5),
       const SizedBox(height: 24),
       BeforeAfterSlider(
         before: widget.draft.sourceImage.bytes,
@@ -204,58 +203,8 @@ class _AiResultScreenState extends State<AiResultScreen> {
       ),
       const SizedBox(height: 12),
       const Text(
-        'AI дүрслэл нь бодит бүтээгдэхүүний үнийн санал биш. Архитектурын бүтэц өөрчлөгдөх боломжтой.',
+        'Архитектурын бүтэц өөрчлөгдөх боломжтой.',
         style: TextStyle(fontSize: 11, color: AppTheme.muted),
-      ),
-      const SizedBox(height: 20),
-      Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '${_furniture == null ? 'Тавилгын тоо тодорхойгүй' : '${_furniture!.fold<int>(0, (sum, item) => sum + item.quantity)} тавилга'} · '
-              '${DesignPreferences.styles[widget.draft.preferences.style] ?? widget.draft.preferences.style}',
-              style: const TextStyle(fontSize: 12, color: AppTheme.muted),
-            ),
-            const Divider(color: AppTheme.border, height: 24),
-            Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'Тооцоолсон үнэ',
-                    style: TextStyle(color: AppTheme.muted),
-                  ),
-                ),
-                Flexible(
-                  child: Text(
-                    _total == null
-                        ? 'Тодорхойгүй'
-                        : '${formatMoney(_total!)} ₮',
-                    style: const TextStyle(
-                      fontSize: 21,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Text(
-              _total == null
-                  ? 'Үнэ, хэмнэлтийг тооцох тавилгын мэдээлэл ирээгүй.'
-                  : widget.draft.preferences.budget >= _total!
-                  ? 'Төсвөөс ${formatMoney(widget.draft.preferences.budget - _total!)} ₮ хэмнэсэн'
-                  : 'Төсвөөс ${formatMoney(_total! - widget.draft.preferences.budget)} ₮ хэтэрсэн',
-              style: const TextStyle(fontSize: 12, color: AppTheme.green),
-            ),
-          ],
-        ),
       ),
       const SizedBox(height: 20),
       Row(

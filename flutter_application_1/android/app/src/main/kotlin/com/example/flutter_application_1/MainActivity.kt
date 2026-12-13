@@ -7,7 +7,7 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private data class CatalogEntry(val name: String, val path: String, val id: String,
-        val width: Float, val depth: Float, val height: Float)
+        val thumbnail: String, val category: String, val quality: String, val width: Float, val depth: Float, val height: Float)
 
     private var arChannel: MethodChannel? = null
 
@@ -25,17 +25,28 @@ class MainActivity : FlutterActivity() {
                 try {
                     val entries = call.argument<List<*>>("models") ?: emptyList<Any>()
                     val pathPattern = Regex("^assets/models/[A-Za-z0-9_-]+\\.glb$")
+                    val thumbnailPattern = Regex("^assets/images/[A-Za-z0-9_-]+\\.(png|jpe?g|webp)$", RegexOption.IGNORE_CASE)
                     val models = entries.mapNotNull { entry ->
                         val item = entry as? Map<*, *> ?: return@mapNotNull null
                         val name = (item["name"] as? String)?.trim() ?: return@mapNotNull null
                         val path = item["assetPath"] as? String ?: return@mapNotNull null
-                        if (name.isEmpty() || name.length > 100 || !pathPattern.matches(path)) null
+                        val thumbnail = item["thumbnailPath"] as? String ?: return@mapNotNull null
+                        val category = (item["category"] as? String)?.take(60) ?: return@mapNotNull null
+                        val id = (item["productId"] as? String)?.take(200) ?: return@mapNotNull null
+                        if (id.isBlank() || category.isBlank() || !thumbnailPattern.matches(thumbnail) || name.isEmpty() || name.length > 100 || !pathPattern.matches(path)) null
                         else {
+                            val quality = when {
+                                item["modelIsRepresentative"] == true -> "representative"
+                                item["dimensionsVerified"] == true -> "verified"
+                                item["dimensionsEstimated"] == true -> "estimated"
+                                else -> "unverified"
+                            }
                             fun dimension(key: String): Float {
+                                if (quality != "verified") return Float.NaN
                                 val value = (item[key] as? Number)?.toFloat() ?: return Float.NaN
                                 return if (value.isFinite() && value > 0f) value else Float.NaN
                             }
-                            CatalogEntry(name, path, (item["productId"] as? String)?.take(200) ?: "",
+                            CatalogEntry(name, path, id, thumbnail, category, quality,
                                 dimension("widthM"), dimension("depthM"), dimension("heightM"))
                         }
                     }
@@ -47,6 +58,9 @@ class MainActivity : FlutterActivity() {
                         putStringArrayListExtra("model_names", ArrayList(models.map { it.name }))
                         putStringArrayListExtra("model_paths", ArrayList(models.map { it.path }))
                         putStringArrayListExtra("model_ids", ArrayList(models.map { it.id }))
+                        putStringArrayListExtra("model_thumbnails", ArrayList(models.map { it.thumbnail }))
+                        putStringArrayListExtra("model_categories", ArrayList(models.map { it.category }))
+                        putStringArrayListExtra("model_dimension_quality", ArrayList(models.map { it.quality }))
                         putExtra("model_widths_m", models.map { it.width }.toFloatArray())
                         putExtra("model_depths_m", models.map { it.depth }.toFloatArray())
                         putExtra("model_heights_m", models.map { it.height }.toFloatArray())

@@ -51,4 +51,5 @@ flutter {
 dependencies {
     implementation("io.github.sceneview:arsceneview:2.3.0")
     implementation("com.google.ar:core:1.48.0")
+    testImplementation("junit:junit:4.13.2")
 }

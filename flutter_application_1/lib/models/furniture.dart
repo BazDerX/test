@@ -58,8 +58,9 @@ class Furniture {
   final bool priceEstimated;
   final String? model3DPath, dimensionLabel;
   String get dimensionText {
-    if (dimensionLabel != null && dimensionLabel!.isNotEmpty)
+    if (dimensionLabel != null && dimensionLabel!.isNotEmpty) {
       return dimensionLabel!;
+    }
     if (widthCm <= 0 || depthCm <= 0 || heightCm <= 0) return 'Тодорхойгүй';
     String cm(double value) =>
         value == value.roundToDouble() ? '${value.toInt()}' : '$value';

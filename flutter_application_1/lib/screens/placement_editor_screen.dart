@@ -65,9 +65,9 @@ class _PlacementState extends State<PlacementEditorScreen> {
                 ]..sort((a, b) => a.layerOrder.compareTo(b.layerOrder))).map((
                   place,
                 ) {
-                  final item = FurnitureStore.instance.products
-                      .where((item) => item.id == place.furnitureId)
-                      .firstOrNull;
+                  final item = FurnitureStore.instance.projectProduct(
+                    place.furnitureId,
+                  );
                   if (item == null) return const SizedBox();
                   return Positioned(
                     left: place.x * size.maxWidth - 40,
@@ -123,9 +123,9 @@ class _PlacementState extends State<PlacementEditorScreen> {
       if (selected != null) ...[
         TextButton(
           onPressed: () {
-            final item = FurnitureStore.instance.products
-                .where((p) => p.id == selected!.furnitureId)
-                .firstOrNull;
+            final item = FurnitureStore.instance.projectProduct(
+              selected!.furnitureId,
+            );
             if (item != null) {
               Navigator.push<void>(
                 context,

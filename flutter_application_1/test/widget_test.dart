@@ -8,7 +8,7 @@ import 'package:flutter_application_1/screens/home_screen.dart';
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
   testWidgets(
-    'Furnish tab opens native AR directly and preserves the AI route',
+    'Furnish tab opens native AR directly and preserves the photo route',
     (tester) async {
       const channel = MethodChannel('sanaa/furniture_ar');
       final calls = <MethodCall>[];
@@ -36,12 +36,12 @@ void main() {
       await tester.tap(ar);
       await tester.pumpAndSettle();
       expect(calls.single.method, 'open');
-      expect(calls.single.arguments, isNull);
+      expect(calls.single.arguments, containsPair('models', isNotEmpty));
       expect(find.text('AI photo route'), findsNothing);
 
-      final ai = find.widgetWithText(FilledButton, 'AI');
-      await tester.ensureVisible(ai);
-      await tester.tap(ai);
+      final photo = find.widgetWithText(FilledButton, 'Зургаар тохижуулах');
+      await tester.ensureVisible(photo);
+      await tester.tap(photo);
       await tester.pumpAndSettle();
       expect(find.text('AI photo route'), findsOneWidget);
       expect(calls, hasLength(1));

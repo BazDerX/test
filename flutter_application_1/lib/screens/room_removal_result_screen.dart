@@ -10,6 +10,7 @@ import '../widgets/before_after_slider.dart';
 import '../widgets/design_screen_layout.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/room_progress_indicator.dart';
+import '../widgets/room_image_preview.dart';
 import 'glb_placement_editor.dart';
 import 'placement_editor_screen.dart';
 
@@ -36,28 +37,36 @@ class _RoomRemovalResultScreenState extends State<RoomRemovalResultScreen> {
     final newPaths = <String>[];
     try {
       final draft = widget.draft;
-      final outputId = draft.workingImageId!;
+      final outputId = draft.workingImageId;
       final store = ProjectStore.instance;
       await store.load();
-      final projectId = draft.projectId ?? 'local-removal-$outputId';
+      final projectId =
+          draft.projectId ??
+          (draft.cleaned
+              ? 'local-removal-$outputId'
+              : 'local-placement-${outputId ?? DateTime.now().microsecondsSinceEpoch}');
       final existing = store.find(projectId);
-      if (existing?.backgroundImageId != outputId) {
+      if (existing == null || existing.backgroundImageId != outputId) {
         final now = DateTime.now().millisecondsSinceEpoch / 1000;
         var originalPath = draft.sourceImage.path;
         var emptyPath = draft.workingImage.path;
         if (kIsWeb) {
           originalPath = await storePlacementImage(draft.sourceImage.bytes);
           newPaths.add(originalPath);
-          emptyPath = await storePlacementImage(draft.workingImage.bytes);
-          newPaths.add(emptyPath);
+          if (draft.cleaned) {
+            emptyPath = await storePlacementImage(draft.workingImage.bytes);
+            newPaths.add(emptyPath);
+          } else {
+            emptyPath = originalPath;
+          }
         }
         await store.put(
           SavedDesignProject(
             id: projectId,
             name: existing?.name ?? 'Миний өрөө',
             jobId: existing?.jobId ?? '',
-            sourceImageId: draft.sourceImageId!,
-            outputImageId: outputId,
+            sourceImageId: draft.sourceImageId ?? '',
+            outputImageId: outputId ?? '',
             preferences: draft.preferences,
             created: existing?.created ?? now,
             updated: existing == null ? null : now,
@@ -108,36 +117,49 @@ class _RoomRemovalResultScreenState extends State<RoomRemovalResultScreen> {
 
   @override
   Widget build(BuildContext context) => DesignScreenLayout(
-    title: 'Тавилга арилгасан өрөө',
+    title: widget.draft.cleaned
+        ? 'Тавилга арилгасан өрөө'
+        : 'Байрлуулахад бэлэн өрөө',
     children: [
-      const RoomProgressIndicator(step: 4),
+      const RoomProgressIndicator(workflow: DesignWorkflow.furniture, step: 3),
       const SizedBox(height: 24),
-      BeforeAfterSlider(
-        before: widget.draft.sourceImage.bytes,
-        after: widget.draft.workingImage.bytes,
-        fit: BoxFit.contain,
-      ),
+      if (widget.draft.cleaned)
+        BeforeAfterSlider(
+          before: widget.draft.sourceImage.bytes,
+          after: widget.draft.workingImage.bytes,
+          fit: BoxFit.contain,
+        )
+      else
+        ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: AspectRatio(
+            aspectRatio: 4 / 3,
+            child: RoomImagePreview(image: widget.draft.workingImage),
+          ),
+        ),
       const SizedBox(height: 16),
       if (_error != null)
         Text(
           _error!,
           style: TextStyle(color: Theme.of(context).colorScheme.error),
         ),
+      if (widget.draft.cleaned) ...[
+        PrimaryButton(
+          label: 'Дахин боловсруулах',
+          secondary: true,
+          onPressed: _busy ? null : () => Navigator.pop(context, true),
+        ),
+        const SizedBox(height: 12),
+      ],
       PrimaryButton(
-        label: 'Дахин боловсруулах',
-        secondary: true,
-        onPressed: _busy ? null : () => Navigator.pop(context, true),
+        label: 'Тавилга байрлуулах',
+        onPressed: _busy ? null : () => _save(edit: true),
       ),
       const SizedBox(height: 12),
       PrimaryButton(
         label: _saved ? 'Өрөө хадгалагдсан' : 'Өрөөг хадгалах',
-        onPressed: _busy || _saved ? null : _save,
-      ),
-      const SizedBox(height: 12),
-      PrimaryButton(
-        label: 'Тавилга байрлуулах',
         secondary: true,
-        onPressed: _busy ? null : () => _save(edit: true),
+        onPressed: _busy || _saved ? null : _save,
       ),
       if (_busy) const LinearProgressIndicator(),
     ],

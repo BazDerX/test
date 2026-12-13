@@ -1,7 +1,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from './vendor/three/GLTFLoader.js';
 
-const modelIds = ['chair', 'sofa', 'bed', 'table'];
+const modelFiles = {
+  chair: 'woo_balance_chair.glb',
+  sofa: 'sofa4_terra.glb',
+  bed: 'woo_lake_s_160.glb',
+  table: 'woo_cover_round.glb',
+};
 
 export async function create(canvas) {
   Object.assign(canvas.style, { width: '100%', height: '100%', pointerEvents: 'none' });
@@ -42,8 +47,8 @@ export async function create(canvas) {
     renderer.forceContextLoss();
   }
 
-  const results = await Promise.allSettled(modelIds.map(async id => {
-    const url = new URL(`assets/assets/models/${id}.glb`, document.baseURI);
+  const results = await Promise.allSettled(Object.entries(modelFiles).map(async ([id, file]) => {
+    const url = new URL(`assets/assets/models/${file}`, document.baseURI);
     const { scene } = await loader.loadAsync(url.href);
     scene.traverse(object => {
       if (!object.isMesh) return;

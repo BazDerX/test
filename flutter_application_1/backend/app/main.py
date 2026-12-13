@@ -191,11 +191,10 @@ def create_app(settings=None):
     @app.post('/api/generate', status_code=202, response_model=JobResponse)
     def generate(request: GenerateRequest, user=Depends(owner)):
         record, _ = images.source(request.room_id, user, request.image_id)
-        if request.mask_ids:
+        if request.mask_ids and record['kind'] != 'cleaned':
             images.combine_masks(request.room_id, user, record, request.mask_ids)
             runtime.require('removal')
         runtime.require('generation')
-        runtime.diffusion_device()
         active = [j for j in db.list(user, 'job') if j['status'] in {'queued', 'running'}]
         if len(active) >= 2:
             raise ServiceError(429, 'queue_limit', 'Өмнөх ажлаа дуусахыг хүлээнэ үү.')

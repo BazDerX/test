@@ -13,7 +13,7 @@ class DesignFurnitureScreen extends StatelessWidget {
     children: [
       if (items == null)
         const Text(
-          'Энэ тохижуулалтын тавилгын жагсаалт серверээс ирээгүй байна. Үнэ болон тоо хэмжээ одоогоор тодорхойгүй.',
+          'Энэ тохижуулалтын тавилгын жагсаалт серверээс ирээгүй байна.',
         )
       else if (items!.isEmpty)
         const Text('Энэ тохижуулалтад бүртгэлтэй тавилга алга.')
@@ -25,11 +25,9 @@ class DesignFurnitureScreen extends StatelessWidget {
               leading: const Icon(Icons.chair_outlined),
               title: Text(item.name),
               subtitle: Text('${item.quantity} ширхэг'),
-              trailing: Text(
-                item.unitPrice == null
-                    ? 'Үнэ тодорхойгүй'
-                    : '${formatMoney(item.unitPrice! * item.quantity)} ₮',
-              ),
+              trailing: item.unitPrice == null
+                  ? null
+                  : Text('${formatMoney(item.unitPrice!)} ₮ / ш'),
             ),
           ),
         ),

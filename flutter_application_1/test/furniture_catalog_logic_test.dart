@@ -18,6 +18,7 @@ Furniture product(
   String color = 'Цөцгий',
   bool available = true,
   bool representative = false,
+  List<String> images = const ['assets/images/chair1.png'],
 }) => Furniture(
   id: id,
   name: name,
@@ -26,7 +27,7 @@ Furniture product(
   company: company,
   price: price,
   description: '',
-  imagePaths: const [],
+  imagePaths: images,
   widthCm: width,
   depthCm: depth,
   heightCm: height,
@@ -176,10 +177,14 @@ void main() {
       final models = bundledArCatalog([
         product('a', FurnitureCategory.sofa),
         product('b', FurnitureCategory.chair, representative: true),
+        product('missing-thumbnail', FurnitureCategory.chair, images: const []),
       ]);
+      expect(models, hasLength(2));
       expect(models.first.productId, 'a');
       expect(models.first.assetPath, 'assets/models/a.glb');
       expect(models.first.widthCm, 20);
+      expect(models.first.thumbnailPath, 'assets/images/chair1.png');
+      expect(models.first.category, FurnitureCategory.sofa);
       expect(models.last.productId, 'b');
       expect(models.last.widthCm, isNull);
     },
@@ -193,7 +198,7 @@ void main() {
       company: '',
       price: 0,
       description: '',
-      imagePaths: const [],
+      imagePaths: const ['assets/images/chair1.png'],
       widthCm: 0,
       depthCm: 0,
       heightCm: 0,

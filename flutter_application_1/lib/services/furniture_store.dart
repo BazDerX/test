@@ -8,6 +8,7 @@ import '../models/order_request.dart';
 
 import '../models/furniture.dart';
 import '../data/furniture_catalog.dart';
+import '../data/legacy_project_furniture.dart';
 
 /// Local catalog and session state. Replace catalog loading with a repository
 /// when the furniture backend is ready; UI does not depend on HTTP.
@@ -25,6 +26,10 @@ class FurnitureStore extends ChangeNotifier {
   }
   static final instance = FurnitureStore();
   final List<Furniture> products;
+
+  Furniture? projectProduct(String id) =>
+      products.where((product) => product.id == id).firstOrNull ??
+      legacyProjectFurniture.where((product) => product.id == id).firstOrNull;
 
   /// Only records with a stable identifier and name are company entries.
   Map<String, String> get catalogCompanies {

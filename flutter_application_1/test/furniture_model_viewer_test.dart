@@ -1,4 +1,5 @@
-import 'package:flutter/foundation.dart';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +23,9 @@ void main() {
         (p) => p.id == model.productId,
       );
       expect(model.assetPath, product.model3DPath);
+      expect(model.thumbnailPath, product.imagePaths.first);
+      expect(model.category, product.category);
+      expect(model.modelIsRepresentative, product.modelIsRepresentative);
       if (product.modelIsRepresentative) {
         expect(
           [model.widthCm, model.depthCm, model.heightCm],
@@ -82,8 +86,6 @@ void main() {
   testWidgets('Catalog opens the selected product and its 3D model', (
     tester,
   ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final store = FurnitureStore();
     addTearDown(store.dispose);
     await tester.pumpWidget(
@@ -104,12 +106,10 @@ void main() {
       find.byType(FurnitureModelViewerScreen),
     );
     expect(viewer.modelPath, 'assets/models/woo_lake_s_160.glb');
-  });
+  }, variant: const TargetPlatformVariant({TargetPlatform.linux}));
   testWidgets('Main AR action sends the available models to native AR', (
     tester,
   ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     const channel = MethodChannel('sanaa/furniture_ar');
     MethodCall? received;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -136,27 +136,42 @@ void main() {
       'name': 'WOO Root',
       'productId': '3d:woo_root',
       'assetPath': 'assets/models/woo_root.glb',
+      'thumbnailPath': 'assets/images/woo_root.jpeg',
+      'category': 'Ширээ',
+      'dimensionsVerified': false,
+      'dimensionsEstimated': false,
+      'modelIsRepresentative': false,
     });
     expect(models.singleWhere((m) => m['productId'] == '3d:woo_lake_s_160'), {
       'name': 'WOO Lake S 160',
       'productId': '3d:woo_lake_s_160',
       'assetPath': 'assets/models/woo_lake_s_160.glb',
+      'thumbnailPath': 'assets/images/bed-lakes.jpg',
+      'category': 'Ор',
+      'dimensionsVerified': true,
+      'dimensionsEstimated': false,
+      'modelIsRepresentative': false,
       'widthM': 1.76,
       'depthM': 2.38,
       'heightM': 0.82,
     });
+    final chair = models.singleWhere(
+      (m) => m['productId'] == '3d:woo_balance_chair',
+    );
+    expect(chair, containsPair('dimensionsVerified', true));
+    expect(chair, containsPair('widthM', 0.64));
+    expect(chair, containsPair('depthM', 0.535));
+    expect(chair, containsPair('heightM', 0.69));
     expect(find.byType(FurnitureModelCatalogScreen), findsNothing);
     expect(tester.takeException(), isNull);
-  });
+  }, variant: const TargetPlatformVariant({TargetPlatform.android}));
 
   testWidgets('Main AR action explains unsupported platforms', (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     await tester.pumpWidget(
       const MaterialApp(home: Scaffold(body: FurnishOptions())),
     );
     await tester.tap(find.text('AR'));
     await tester.pump();
     expect(find.textContaining('ARCore дэмждэг Android'), findsOneWidget);
-  });
+  }, variant: const TargetPlatformVariant({TargetPlatform.linux}));
 }
