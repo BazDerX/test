@@ -5,10 +5,8 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.MotionEvent
 import com.google.android.filament.gltfio.FilamentAsset
-import com.google.ar.core.Anchor
+import io.github.sceneview.ar.node.AnchorNode
 import com.google.ar.core.Frame
-import com.google.ar.core.HitResult
-import com.google.ar.core.InstantPlacementPoint
 import com.google.ar.core.Plane
 import com.google.ar.core.Pose
 import com.google.ar.core.Session
@@ -80,28 +78,18 @@ internal class FurnitureArPlacement(
         val model: ModelNode,
         val footprintX: Float,
         val footprintZ: Float,
-        val distance: Float,
+        val root: AnchorNode,
+        val surface: ArPlacementSurface,
     ) {
         var angle = 0f
-        var anchor: Anchor? = null
-        var instant: InstantPlacementPoint? = null
-        var surface = ArPlacementSurface.PREVIEW
-        var screenX = 0.5f
-        var screenY = 0.60f
-        var positioned = false
-        var transitionFrom: Position? = null
-        var transitionStart = 0L
-        var anchorState: TrackingState? = null
-        var anchorCount = 0
-        var nextAnchorAttempt = 0L
-        var dragNeedsAnchor = false
+        var state: TrackingState? = null
     }
 
     private class Gesture(val item: Placed?) {
         var offset: Position? = null
         var angle: Float? = null
         var dragHeight: Float? = null
-        var dragDistance = 0f
+        var updates = 0
         var twisting = false
         var dragging = false
         var pointerId = -1
@@ -121,8 +109,8 @@ internal class FurnitureArPlacement(
     private var nextId = 1
     private var frameTime = 0L
     private var cameraTracking = false
-    private var lastFloorSample = 0L
-    private var floors = emptyList<Plane>()
+    private var closed = false
+    private var pending: ArFurniture? = null
     private var lastAdd = 0L
     private var lastAddedId: String? = null
     private val loader = scene.modelLoader
@@ -132,7 +120,7 @@ internal class FurnitureArPlacement(
     private fun logNodes(action: String, item: Placed) {
         val count = placements.sumOf { it.pivot.childNodes.count { node -> node is ModelNode } }
         Log.i("SanaaAR", "$action id=${item.id} product=${item.product.id} " +
-            "node=${System.identityHashCode(item.model)} instances=${placements.size} nodes=$count")
+            "node=${System.identityHashCode(item.model)} anchors=${scene.childNodes.count { it is AnchorNode }} models=$count")
     }
 
     private var sampleStart = 0L
@@ -156,6 +144,7 @@ internal class FurnitureArPlacement(
     }
 
     fun add(product: ArFurniture) {
+        if (closed) return
         val now = SystemClock.elapsedRealtime()
         if (loading?.id == product.id || (lastAddedId == product.id && now - lastAdd < 450L)) return
         if (placements.size >= 8) {
@@ -163,20 +152,21 @@ internal class FurnitureArPlacement(
             return
         }
         cancelLoad()
+        pending = product
+        Log.i("SanaaAR", "pending=${product.id} tracking=$cameraTracking")
+    }
+
+    private fun startLoad(product: ArFurniture) {
         loading = product
-        loadStarted = now
+        loadStarted = SystemClock.elapsedRealtime()
         onLoading(true)
-        val cached = assets[product.model]
-        if (cached != null) {
-            complete(product, cached)
-            return
-        }
+        if (assets.containsKey(product.model)) return
         read = scope.launch {
             try {
                 val data = withContext(Dispatchers.IO) {
                     modelReadLock.withLock { modelData(product.model) }
                 }
-                if (loading != product) return@launch
+                if (closed || loading != product) return@launch
                 val asset = checkNotNull(loader.assetLoader.createAsset(data))
                 uploading = asset
                 check(asset.resourceUris.isEmpty()) { "AR models must bundle their resources" }
@@ -213,7 +203,38 @@ internal class FurnitureArPlacement(
         }
     }
 
-    private fun complete(product: ArFurniture, shared: SharedModel) {
+    private fun Node.disableEditing() {
+        isEditable = false
+        isPositionEditable = false
+        isRotationEditable = false
+        isScaleEditable = false
+        isSmoothTransformEnabled = false
+    }
+
+    private fun complete(product: ArFurniture, shared: SharedModel, session: Session, frame: Frame) {
+        val pose = frame.camera.pose
+        val z = pose.zAxis
+        val target = placementTarget(Position(pose.tx(), pose.ty(), pose.tz()), Position(-z[0], -z[1], -z[2]))
+            ?: return
+        val floor = session.getAllTrackables(Plane::class.java).asSequence().filter {
+            it.trackingState == TrackingState.TRACKING && it.subsumedBy == null &&
+                it.type == Plane.Type.HORIZONTAL_UPWARD_FACING &&
+                it.extentX >= 0.65f && it.extentZ >= 0.65f &&
+                pose.ty() - it.centerPose.ty() in 0.85f..3f &&
+                it.isPoseInPolygon(Pose.makeTranslation(target.x, it.centerPose.ty(), target.z))
+        }.minOfOrNull { it.centerPose.ty() }
+        val surface = if (floor == null) ArPlacementSurface.WORLD else ArPlacementSurface.FLOOR
+        val world = Pose.makeTranslation(target.x, floor ?: target.y, target.z)
+        val anchor = try {
+            session.createAnchor(world)
+        } catch (_: com.google.ar.core.exceptions.NotTrackingException) {
+            return
+        } catch (error: RuntimeException) {
+            loadFailed(product, error)
+            return
+        }
+        var root: AnchorNode? = null
+        var pivot: Node? = null
         try {
             val model = shared.reusable.removeFirstOrNull() ?: ModelNode(
                 if (shared.inUse == 0) shared.asset.instance else checkNotNull(loader.createInstance(shared.asset)),
@@ -233,23 +254,26 @@ internal class FurnitureArPlacement(
             val level = if (mismatch) Log.WARN else Log.INFO
             Log.println(level, "SanaaAR", "Model " + product.id + " authored=" + actual.contentToString() +
                 " loadMs=" + (SystemClock.elapsedRealtime() - loadStarted) + " expected=" + product.dimensions.contentToString() + " uniformScale=" + factor + " rendered=" + corrected)
-            model.position = Position(-center.x * factor, (half.y - center.y) * factor, -center.z * factor)
-            model.scale = Scale(factor, factor, factor)
-            model.isEditable = false
-            model.isSmoothTransformEnabled = false
-            model.isShadowCaster = false
-            val pivot = Node(scene.engine).apply {
-                isEditable = false
-                isSmoothTransformEnabled = false
-                isTouchable = false
-                isVisible = false
-                addChildNode(model)
-            }
-            scene.addChildNode(pivot)
-            val item = Placed(
-                nextId++, product, shared, pivot, model, corrected[0] / 2f, corrected[2] / 2f,
-                (maxOf(corrected[0], corrected[1], corrected[2]) * 1.6f).coerceIn(1.5f, 4.5f),
-            )
+            // The asset owns the GLB entities. Only the pivot scales the authored units.
+            model.position = Position(-center.x, half.y - center.y, -center.z)
+            model.disableEditing()
+            model.isShadowCaster = floor != null
+            root = AnchorNode(scene.engine, anchor)
+            root.disableEditing()
+            // Retain the last tracked pose across short IMU gaps.
+            root.visibleTrackingStates = setOf(TrackingState.TRACKING, TrackingState.PAUSED)
+            root.visibleCameraTrackingStates = root.visibleTrackingStates
+            root.isTouchable = false
+            pivot = Node(scene.engine)
+            pivot.disableEditing()
+            pivot.isTouchable = false
+            pivot.scale = Scale(factor, factor, factor)
+            pivot.addChildNode(model)
+            root.addChildNode(pivot)
+            scene.addChildNode(root)
+            val item = Placed(nextId++, product, shared, pivot, model,
+                corrected[0] / 2f, corrected[2] / 2f, root, surface)
+            Log.i("SanaaAR", "created id=${item.id} anchor=$anchor surface=$surface pose=$world")
             shared.inUse++
             placements += item
             logNodes("added", item)
@@ -259,8 +283,11 @@ internal class FurnitureArPlacement(
             loading = null
             onLoading(false)
         } catch (error: Exception) {
+            root?.let { scene.removeChildNode(it) }
+            pivot?.clearChildNodes()
+            pivot?.destroy()
+            if (root == null) anchor.detach() else root.destroy()
             loadFailed(product, error)
-            releaseUnused(product.model, shared)
         }
     }
 
@@ -271,6 +298,7 @@ internal class FurnitureArPlacement(
     }
 
     private fun cancelLoad() {
+        pending = null
         read?.cancel()
         read = null
         uploading?.let {
@@ -278,34 +306,29 @@ internal class FurnitureArPlacement(
             loader.assetLoader.destroyAsset(it)
         }
         uploading = null
+        loading?.model?.let { path -> assets[path]?.let { releaseUnused(path, it) } }
         loading = null
         onLoading(false)
     }
 
+    fun pause() {
+        cameraTracking = false
+        finishGesture(cancel = true)
+        onOutline(emptyList())
+    }
+
     fun update(session: Session, frame: Frame) {
-        if (frame.timestamp == 0L) return
         val now = frame.timestamp
-        if (now == frameTime) return
+        if (closed || now == 0L || now == frameTime) return
         recordFrame(now)
         frameTime = now
-        projection.update(frame.camera, scene.width, scene.height)
-        val tracking = frame.camera.trackingState == TrackingState.TRACKING
-        if (tracking != cameraTracking) {
-            cameraTracking = tracking
-            if (!tracking) {
-                gesture = null
-                floors = emptyList()
-                lastFloorSample = 0L
-            } else {
-                placements.filter { it.anchor != null && !it.dragNeedsAnchor }
-                    .forEach { beginTransition(it, now) }
+        cameraTracking = frame.camera.trackingState == TrackingState.TRACKING
+        if (cameraTracking) {
+            projection.update(frame.camera, scene.width, scene.height)
+            pending?.let {
+                pending = null
+                startLoad(it)
             }
-        }
-        val needsFloor = loading != null || gesture != null ||
-            placements.any { it.anchor == null || it.dragNeedsAnchor }
-        if (tracking && needsFloor && now - lastFloorSample > 250_000_000L) {
-            lastFloorSample = now
-            floors = findFloors(session, frame)
         }
         val asset = uploading
         val product = loading
@@ -316,165 +339,52 @@ internal class FurnitureArPlacement(
                 uploading = null
                 val shared = SharedModel(asset)
                 assets[product.model] = shared
-                complete(product, shared)
             } else if (SystemClock.elapsedRealtime() - loadStarted > 30_000L) {
                 loadFailed(product, IOException("Timed out uploading GLB resources"))
             }
         }
+        // SceneView updates the root AnchorNodes before invoking this callback.
+        // No existing furniture transform is written here during tracking.
+        if (cameraTracking && product != null && loading === product) {
+            assets[product.model]?.let { complete(product, it, session, frame) }
+        }
         placements.forEach { item ->
-            try {
-                if (gesture?.item === item) return@forEach
-                when {
-                    item.dragNeedsAnchor -> {
-                        if (tracking && now >= item.nextAnchorAttempt) commitDrag(item, session)
-                    }
-                    item.surface == ArPlacementSurface.PREVIEW -> {
-                        if (tracking && now >= item.nextAnchorAttempt) {
-                            item.nextAnchorAttempt = now + 500_000_000L
-                            resolvePreview(item, frame, session)
-                        }
-                        if (!item.positioned) showPreview(item)
-                    }
-                    tracking -> trackAnchor(item, now)
-                }
-            } catch (error: IllegalStateException) {
-                if (!item.positioned) showPreview(item)
-                Log.d("SanaaAR", "Placement waiting for tracking: " + item.id, error)
+            val state = item.root.anchor.trackingState
+            if (item.state != state) {
+                item.state = state
+                Log.i("SanaaAR", "id=${item.id} tracking=$state")
             }
         }
+        if (gesture?.item?.state == TrackingState.STOPPED) finishGesture(cancel = true)
         updateSelection()
     }
 
-    private fun findFloors(session: Session, frame: Frame): List<Plane> {
-        val cameraY = frame.camera.pose.ty()
-        val candidates = session.getAllTrackables(Plane::class.java).filter {
-            it.type == Plane.Type.HORIZONTAL_UPWARD_FACING &&
-                it.trackingState == TrackingState.TRACKING && it.subsumedBy == null &&
-                it.extentX >= 0.65f && it.extentZ >= 0.65f &&
-                cameraY - it.centerPose.ty() in 0.85f..3f
-        }
-        val known = floors.map { it.subsumedBy ?: it }.filter {
-            it.trackingState == TrackingState.TRACKING && it.type == Plane.Type.HORIZONTAL_UPWARD_FACING
-        }
-        val all = (candidates + known).distinct()
-        val lowest = all.minOfOrNull { it.centerPose.ty() } ?: return emptyList()
-        return all.filter { it.centerPose.ty() - lowest < 0.10f }
-    }
-
-    private fun floorHit(frame: Frame, x: Float, y: Float): HitResult? =
-        frame.hitTest(x, y).firstOrNull {
-            val plane = it.trackable as? Plane
-            plane != null && plane in floors && plane.isPoseInPolygon(it.hitPose)
-        }
-
-    private fun showPreview(item: Placed) {
-        val point = projection.atDistance(item.screenX * scene.width, item.screenY * scene.height, item.distance) ?: return
-        item.pivot.position = point
-        item.pivot.isVisible = true
-        item.positioned = true
-    }
-
-    private fun resolvePreview(item: Placed, frame: Frame, session: Session) {
-        val x = item.screenX * scene.width
-        val y = item.screenY * scene.height
-        val floor = floorHit(frame, x, y)
-        if (floor != null) {
-            anchor(item, floor.createAnchor(), ArPlacementSurface.FLOOR)
-            return
-        }
-        val instant = frame.hitTestInstantPlacement(x, y, item.distance).firstOrNull()
-        val point = instant?.trackable as? InstantPlacementPoint
-        if (point == null) {
-            // Even without a hit, pin the estimate as soon as the camera tracks.
-            val p = projection.atDistance(x, y, item.distance) ?: return
-            anchor(item, session.createAnchor(Pose.makeTranslation(p.x, p.y, p.z)), ArPlacementSurface.WORLD)
-            return
-        }
-        val surface = ArPlacementSurface.INSTANT.refineInstant(
-            point.trackingMethod == InstantPlacementPoint.TrackingMethod.FULL_TRACKING,
-        )
-        anchor(item, checkNotNull(instant).createAnchor(), surface, point)
-    }
-
-    private fun anchor(item: Placed, next: Anchor, surface: ArPlacementSurface, point: InstantPlacementPoint? = null) {
-        item.anchor?.detach()
-        item.anchor = next
-        item.instant = point
-        item.surface = surface
-        item.model.isShadowCaster = surface == ArPlacementSurface.FLOOR
-        item.anchorState = null
-        item.anchorCount++
-        item.nextAnchorAttempt = 0L
-        if (item.positioned) beginTransition(item, frameTime)
-        else item.pivot.position = next.pose.position()
-        item.positioned = true
-        item.pivot.isVisible = true
-        Log.i("SanaaAR", "id=${item.id} anchor=${item.anchorCount} surface=$surface method=${point?.trackingMethod}")
-    }
-
-    private fun beginTransition(item: Placed, now: Long) {
-        item.transitionFrom = item.pivot.position
-        item.transitionStart = now
-    }
-
-    private fun trackAnchor(item: Placed, now: Long) {
-        val anchor = item.anchor ?: return
-        val state = anchor.trackingState
-        if (state != item.anchorState) {
-            Log.i("SanaaAR", "id=${item.id} anchor=${item.anchorCount} ${item.anchorState} -> $state")
-            if (item.anchorState == TrackingState.PAUSED) beginTransition(item, now)
-            item.anchorState = state
-        }
-        if (state == TrackingState.STOPPED) {
-            anchor.detach()
-            item.anchor = null
-            item.instant = null
-            item.surface = ArPlacementSurface.WORLD
-            item.dragNeedsAnchor = true
-            return
-        }
-        if (state != TrackingState.TRACKING) return
-        val refined = item.surface.refineInstant(
-            item.instant?.trackingMethod == InstantPlacementPoint.TrackingMethod.FULL_TRACKING,
-        )
-        if (refined != item.surface) {
-            item.surface = refined
-            item.instant = null
-            beginTransition(item, now)
-            Log.i("SanaaAR", "id=${item.id} FULL_TRACKING")
-        }
-        // Ease the depth correction itself so apparent size changes continuously
-        // while the model retains its exact metric scale. Never filter the camera.
-        val target = anchor.pose.position()
-        val from = item.transitionFrom
-        val current = item.pivot.position
-        if (from != null) {
-            val t = placementProgress(now - item.transitionStart)
-            item.pivot.position = from + (target - from) * t
-            if (t >= 1f) item.transitionFrom = null
-        } else {
-            val delta = target - current
-            if (placementMoved(delta.x, delta.y, delta.z)) item.pivot.position = target
-        }
-    }
-
-    private fun floorUnder(point: Position): Pair<Plane, Pose>? = floors.firstNotNullOfOrNull { floor ->
-        val pose = Pose.makeTranslation(point.x, floor.centerPose.ty(), point.z)
-        if (floor.trackingState == TrackingState.TRACKING &&
-            abs(point.y - pose.ty()) < 0.05f && floor.isPoseInPolygon(pose)) floor to pose else null
-    }
-
     fun touch(event: MotionEvent, hit: Node?): Boolean {
+        if (closed) return true
+        if (!cameraTracking || gesture?.item?.state == TrackingState.PAUSED) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP -> finishGesture(cancel = true)
+                MotionEvent.ACTION_MOVE -> gesture?.let {
+                    it.offset = null
+                    it.angle = null
+                }
+            }
+            return true
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val item = generateSequence(hit) { it.parent }.firstNotNullOfOrNull { node ->
-                    placements.firstOrNull { it.model === node }
+                    placements.firstOrNull { it.model === node && it.state == TrackingState.TRACKING }
                 }
-                if (item != null) select(item)
+                if (item != null) {
+                    select(item)
+                    Log.d("SanaaAR", "touch id=${item.id}")
+                }
                 gesture = Gesture(item).apply { startPointer(event, 0) }
             }
             MotionEvent.ACTION_POINTER_DOWN -> gesture?.let {
                 if (it.item != null && event.pointerCount == 2) {
+                    Log.d("SanaaAR", "twist id=${it.item.id}")
                     it.twisting = true
                     it.angle = event.angle()
                     it.offset = null
@@ -487,7 +397,8 @@ internal class FurnitureArPlacement(
                     val angle = event.angle()
                     edit.angle?.let { previous ->
                         item.angle = (item.angle - rotationDelta(previous, angle)) % 360f
-                        item.pivot.rotation = Rotation(0f, item.angle, 0f)
+                        edit.updates++
+                        item.pivot.worldRotation = Rotation(0f, item.angle, 0f)
                     }
                     edit.angle = angle
                 } else if (event.pointerCount == 1) {
@@ -508,10 +419,8 @@ internal class FurnitureArPlacement(
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 val edit = gesture
-                gesture = null
-                if (edit?.item != null && edit.dragging && edit.item.surface != ArPlacementSurface.PREVIEW) {
-                    scene.session?.let { session -> commitDrag(edit.item, session) }
-                } else if (edit?.item == null && event.actionMasked == MotionEvent.ACTION_UP && edit != null &&
+                finishGesture(cancel = event.actionMasked == MotionEvent.ACTION_CANCEL)
+                if (edit?.item == null && event.actionMasked == MotionEvent.ACTION_UP && edit != null &&
                     abs(event.x - edit.startX) < touchSlop && abs(event.y - edit.startY) < touchSlop) {
                     select(null)
                 }
@@ -524,58 +433,66 @@ internal class FurnitureArPlacement(
         pointerId = event.getPointerId(index)
         startX = event.getX(index)
         startY = event.getY(index)
+        twisting = false
+        item?.let {
+            val base = it.pivot.worldPosition
+            dragHeight = base.y
+            offset = baseHit(startX, startY, base.y)?.let { hit -> base - hit }
+        }
     }
 
     private fun MotionEvent.angle(first: Int = 0, second: Int = 1) =
         touchAngle(getX(first), getY(first), getX(second), getY(second))
 
-    private fun drag(edit: Gesture, item: Placed, x: Float, y: Float) {
-        if (!edit.dragging && abs(x - edit.startX) + abs(y - edit.startY) < touchSlop) return
-        if (item.surface == ArPlacementSurface.PREVIEW) {
-            if (scene.width <= 0 || scene.height <= 0) return
-            item.screenX = (item.screenX + (x - edit.startX) / scene.width).coerceIn(0.03f, 0.97f)
-            item.screenY = (item.screenY + (y - edit.startY) / scene.height).coerceIn(0.10f, 0.95f)
-            edit.startX = x
-            edit.startY = y
-            edit.dragging = true
-            showPreview(item)
-            return
-        }
-        if (scene.frame?.camera?.trackingState != TrackingState.TRACKING) return
-        val current = item.pivot.position
-        if (edit.offset == null) {
-            edit.dragDistance = projection.distanceTo(current).coerceIn(0.2f, 10f)
-            val initialFloor = projection.horizontal(edit.startX, edit.startY, current.y)
-            val grab = initialFloor ?: projection.atDistance(edit.startX, edit.startY, edit.dragDistance) ?: return
-            edit.dragHeight = current.y.takeIf { initialFloor != null }
-            edit.offset = current - grab
-        }
-        val height = edit.dragHeight
-        val intersection = if (height != null) projection.horizontal(x, y, height)
-            else projection.atDistance(x, y, edit.dragDistance)
-        if (intersection == null) return
-        val offset = checkNotNull(edit.offset)
-        val proposed = intersection + offset
-        val floor = if (item.surface == ArPlacementSurface.FLOOR) floorUnder(proposed) else null
-        item.pivot.position = Position(proposed.x, floor?.second?.ty() ?: current.y, proposed.z)
-        edit.dragging = true
-        item.transitionFrom = null
-        item.dragNeedsAnchor = true
+    private fun baseHit(x: Float, y: Float, height: Float): Position? {
+        val ray = scene.cameraNode.screenPointToRay(x, y)
+        val p = ray.origin
+        val d = ray.direction
+        return intersectBase(Position(p.x, p.y, p.z), Position(d.x, d.y, d.z), height)
     }
 
-    private fun commitDrag(item: Placed, session: Session) {
-        if (scene.frame?.camera?.trackingState != TrackingState.TRACKING) return
-        val position = item.pivot.position
-        val floor = floorUnder(position)
-        item.nextAnchorAttempt = frameTime + 500_000_000L
-        try {
-            val next = floor?.first?.createAnchor(floor.second)
-                ?: session.createAnchor(Pose.makeTranslation(position.x, position.y, position.z))
-            anchor(item, next, if (floor == null) ArPlacementSurface.WORLD else ArPlacementSurface.FLOOR)
-            item.dragNeedsAnchor = false
-        } catch (error: RuntimeException) {
-            Log.d("SanaaAR", "Re-anchoring deferred: " + item.id, error)
+    private fun drag(edit: Gesture, item: Placed, x: Float, y: Float) {
+        if (!edit.dragging && abs(x - edit.startX) + abs(y - edit.startY) < touchSlop) return
+        val height = edit.dragHeight ?: return
+        val point = baseHit(x, y, height) ?: return
+        val offset = edit.offset ?: run {
+            edit.offset = item.pivot.worldPosition - point
+            return
         }
+        val target = point + offset
+        item.pivot.worldPosition = Position(target.x, height, target.z)
+        edit.dragging = true
+        edit.updates++
+    }
+
+    private fun finishGesture(cancel: Boolean) {
+        val edit = gesture ?: return
+        gesture = null
+        val item = edit.item ?: return
+        Log.d("SanaaAR", "end id=${item.id} cancel=$cancel updates=${edit.updates} yaw=${item.angle}")
+        if (!edit.dragging) return
+        val pivot = item.pivot
+        val old = item.root.anchor
+        val session = scene.session
+        if (cancel || !cameraTracking || session == null || old.trackingState != TrackingState.TRACKING) {
+            pivot.position = Position(0f, 0f, 0f)
+            return
+        }
+        val p = pivot.worldPosition
+        val orientation = pivot.worldQuaternion
+        val replacement = try {
+            session.createAnchor(Pose.makeTranslation(p.x, p.y, p.z))
+        } catch (error: RuntimeException) {
+            pivot.position = Position(0f, 0f, 0f)
+            Log.w("SanaaAR", "Drag rolled back id=${item.id}", error)
+            return
+        }
+        // AnchorNode.anchor updates the root pose but leaves the old anchor attached.
+        item.root.anchor = replacement
+        pivot.position = Position(0f, 0f, 0f)
+        pivot.worldQuaternion = orientation
+        old.detach()
+        Log.i("SanaaAR", "replaced anchor id=${item.id} position=$p old detached")
     }
 
     private fun select(item: Placed?) {
@@ -589,11 +506,11 @@ internal class FurnitureArPlacement(
         val incomplete = if (item != null) item.surface.takeIf { it.isApproximate }
             else placements.firstOrNull { it.surface.isApproximate }?.surface
         onPlacementStatus(incomplete)
-        if (item == null || !item.positioned) {
+        if (item == null || !cameraTracking || item.state != TrackingState.TRACKING) {
             onOutline(emptyList())
             return
         }
-        val center = item.pivot.position + Position(0f, 0.008f, 0f)
+        val center = item.pivot.worldPosition + Position(0f, 0.008f, 0f)
         val angle = Math.toRadians(item.angle.toDouble())
         val c = kotlin.math.cos(angle).toFloat()
         val s = kotlin.math.sin(angle).toFloat()
@@ -613,15 +530,15 @@ internal class FurnitureArPlacement(
     }
 
     private fun remove(item: Placed) {
-        item.anchor?.detach()
+        scene.removeChildNode(item.root)
         item.model.parent = null
-        scene.removeChildNode(item.pivot)
         item.pivot.destroy()
+        item.root.destroy() // AnchorNode owns and detaches its current anchor.
         item.shared.reusable.addLast(item.model)
         item.shared.inUse--
         placements.remove(item)
         logNodes("removed", item)
-        releaseUnused(item.product.model, item.shared)
+        if (loading?.model != item.product.model) releaseUnused(item.product.model, item.shared)
     }
 
     private fun releaseUnused(path: String, shared: SharedModel) {
@@ -633,11 +550,12 @@ internal class FurnitureArPlacement(
     }
 
     fun close() {
+        if (closed) return
+        closed = true
         cancelLoad()
         gesture = null
         select(null)
         placements.toList().forEach(::remove)
+        Log.i("SanaaAR", "closed models=${placements.size} assets=${assets.size}")
     }
-
-    private fun Pose.position() = Position(tx(), ty(), tz())
 }

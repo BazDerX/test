@@ -157,6 +157,7 @@ class FurnitureArActivity : ComponentActivity() {
 
     override fun onPause() {
         resumed = false
+        placement?.pause()
         changeSceneState(Lifecycle.State.STARTED)
         super.onPause()
     }
@@ -250,18 +251,22 @@ class FurnitureArActivity : ComponentActivity() {
         val view = object : ARSceneView(
             context = this@FurnitureArActivity,
             sharedActivity = this@FurnitureArActivity,
-            sessionConfiguration = { session, config ->
+            sessionConfiguration = { _, config ->
                 config.focusMode = Config.FocusMode.AUTO
                 config.planeFindingMode = Config.PlaneFindingMode.HORIZONTAL
-                config.instantPlacementMode = Config.InstantPlacementMode.LOCAL_Y_UP
                 config.lightEstimationMode = Config.LightEstimationMode.ENVIRONMENTAL_HDR
-                config.depthMode = if (session.isDepthModeSupported(Config.DepthMode.AUTOMATIC))
-                    Config.DepthMode.AUTOMATIC else Config.DepthMode.DISABLED
+                config.depthMode = Config.DepthMode.DISABLED
             },
             onSessionFailed = ::handleSceneFailure,
             onSessionUpdated = ::updateTracking,
             onTouchEvent = { event, hit -> placement?.touch(event, hit?.node) ?: true },
         ) {
+            override fun destroy() {
+                // SceneView can destroy itself on window detach before Activity.onDestroy.
+                if (this@FurnitureArActivity.scene === this) releaseSceneResources(this)
+                super.destroy()
+            }
+
             private var geometry: Triple<Int, Int, Int>? = null
             private var sampleStart = 0L
             private var renderFrames = 0
@@ -297,6 +302,7 @@ class FurnitureArActivity : ComponentActivity() {
             }
         }
         scene = view
+        givePlaneRendererMaterialOwnership(view)
         view.arCore.checkAvailability = false
         view.arCore.checkCameraPermission = false
         view.view.setShadowingEnabled(true)
@@ -333,6 +339,25 @@ class FurnitureArActivity : ComponentActivity() {
         placement?.let { editor ->
             pendingProduct?.let(editor::add)
             pendingProduct = null
+        }
+    }
+
+    // SceneView 2.3.0 PlaneRenderer creates these through MaterialLoader, then
+    // destroys them directly. The loader has no public unregister-only API.
+    // Remove only those exact references before either owner can destroy them.
+    private fun givePlaneRendererMaterialOwnership(view: ARSceneView) {
+        val renderer = view.planeRenderer
+        val loader = view.materialLoader
+        try {
+            val shadow = io.github.sceneview.ar.scene.PlaneRenderer::class.java
+                .getDeclaredField("shadowMaterial").apply { isAccessible = true }.get(renderer)
+            val materials = io.github.sceneview.loaders.MaterialLoader::class.java
+                .getDeclaredField("materials").apply { isAccessible = true }.get(loader) as MutableList<*>
+            val before = materials.size
+            materials.removeAll { it === renderer.planeMaterial || it === shadow }
+            Log.i("SanaaAR", "PlaneRenderer owns ${before - materials.size} materials")
+        } catch (error: ReflectiveOperationException) {
+            Log.e("SanaaAR", "Check SceneView material ownership after library upgrade", error)
         }
     }
 
@@ -382,18 +407,25 @@ class FurnitureArActivity : ComponentActivity() {
 
     private fun closeScene() {
         val view = scene ?: return
+        view.destroy()
+        viewport.removeView(view)
+    }
+
+    private fun releaseSceneResources(view: ARSceneView) {
+        scene = null
+        view.onSessionUpdated = null
+        view.onSessionFailed = null
+        view.onTouchEvent = null
+        view.lifecycle = null
         placement?.close()
         placement = null
         lighting?.destroy()
         lighting = null
-        scene = null
         depthConfigured = false
         firstFrame = false
         capture.isEnabled = false
         sceneLifecycle = null
-        view.lifecycle = null
-        viewport.removeView(view)
-        view.destroy()
+        Log.i("SanaaAR", "AR resources released before SceneView engine shutdown")
     }
 
     override fun onDestroy() {
@@ -417,8 +449,7 @@ class FurnitureArActivity : ComponentActivity() {
     private fun updateDetail() {
         val item = selection
         val placementText = when (placementStatus) {
-            ArPlacementSurface.PREVIEW -> "Камер дагасан урьдчилсан харагдац"
-            ArPlacementSurface.INSTANT, ArPlacementSurface.WORLD -> "Ойролцоо байрлал"
+            ArPlacementSurface.WORLD -> "Ойролцоо байрлал"
             else -> null
         }
         detail.visibility = if (item == null && placementText == null) View.GONE else View.VISIBLE

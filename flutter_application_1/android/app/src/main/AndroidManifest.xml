@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Allow ARCore's native motion sensor registration on Android 12+. -->
+    <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Still photos use private app storage and never record audio. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />

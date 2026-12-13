@@ -40,7 +40,6 @@ class FurnitureArLighting(private val sceneView: ARSceneView) {
         main?.isShadowCaster = true
         neutral.intensity = 30_000f
         sceneView.environment = neutralEnvironment
-        sceneView.environmentLoader.destroyEnvironment(originalEnvironment)
         fill = LightNode(sceneView.engine, LightManager.Type.DIRECTIONAL) {
             color(1f, 1f, 1f)
             intensity(18_000f)
@@ -153,8 +152,7 @@ class FurnitureArLighting(private val sceneView: ARSceneView) {
         sceneView.indirectLight = null
         estimatedIndirect?.let(sceneView.engine::destroyIndirectLight)
         estimatedIndirect = null
-        sceneView.environment = io.github.sceneview.environment.Environment()
-        sceneView.environmentLoader.destroyEnvironment(neutralEnvironment)
-        neutralReflections?.let(sceneView.engine::destroyTexture)
+        // The loader owns the KTX environment. Its reflection texture is borrowed.
+        sceneView.environment = originalEnvironment
     }
 }
