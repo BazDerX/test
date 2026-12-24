@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 
 import 'package:flutter/rendering.dart' show PlatformViewHitTestBehavior;
 import 'package:flutter/services.dart';
@@ -14,7 +14,7 @@ class PhotoPlacementSurface extends StatefulWidget {
     required this.onError,
   });
   final Uint8List photo;
-  final void Function(PhotoPlacementScene, String) onReady;
+  final void Function(PhotoPlacementScene) onReady;
   final void Function(Object) onError;
 
   @override
@@ -27,10 +27,10 @@ class _PhotoPlacementSurfaceState extends State<PhotoPlacementSurface> {
       MethodChannel('sanaa/photo_placement/$id'),
     );
     try {
-      final dimensions = await scene.channel
-          .invokeMethod<String>('ready')
+      await scene.channel
+          .invokeMethod<void>('ready')
           .timeout(const Duration(seconds: 35));
-      if (mounted) widget.onReady(scene, dimensions!);
+      if (mounted) widget.onReady(scene);
     } catch (error) {
       if (mounted) widget.onError(error);
     }
@@ -50,6 +50,12 @@ class _AndroidPlacementScene implements PhotoPlacementScene {
   _AndroidPlacementScene(this.channel);
   final MethodChannel channel;
   (String, int, int)? _lastDraw;
+
+  @override
+  Future<String> load(String assetPath) async {
+    _lastDraw = null;
+    return (await channel.invokeMethod<String>('load', assetPath))!;
+  }
 
   @override
   void draw(String placements, int width, int height) {
@@ -78,4 +84,3 @@ class _AndroidPlacementScene implements PhotoPlacementScene {
     // Flutter owns the platform view and destroys it with the surface widget.
   }
 }
-

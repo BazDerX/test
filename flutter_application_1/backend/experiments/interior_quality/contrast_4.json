@@ -1,0 +1,41 @@
+{
+  "base_model": "stable-diffusion-v1-5/stable-diffusion-v1-5",
+  "controlnet": "lllyasviel/control_v11p_sd15_canny",
+  "pipeline": "StableDiffusionControlNetImg2ImgPipeline",
+  "scheduler": "DPMSolverMultistepScheduler",
+  "device": "cuda",
+  "dtype": "torch.float32",
+  "seed": 42,
+  "steps": 25,
+  "strength": 0.82,
+  "controlnet_conditioning_scale": 0.7,
+  "control_guidance_end": 0.8,
+  "guidance_scale": 7.5,
+  "inference_size": [
+    608,
+    424
+  ],
+  "input_size": [
+    1167,
+    807
+  ],
+  "original_prompt": "Бараан ногоон хилэн буйдан, цагаан гантиг кофены ширээтэй орчин үеийн зочны өрөө.",
+  "structured_prompt": "dark green velvet sofa, white marble coffee table modern living room. Interior photograph, realistic materials, natural daylight, sharp focus, detailed textures, architectural photography",
+  "negative_prompt": "blurry, low resolution, illustration, cartoon, distorted furniture, warped walls, floating objects, duplicate objects, text, watermark, colored throw pillows, white sofa, beige sofa",
+  "style": "scandinavian",
+  "palette": "beige",
+  "room_type": "living",
+  "architecture_guaranteed": false,
+  "catalog_prices_verified": false,
+  "prompt_tokens": 30,
+  "clip_chunks": 1,
+  "denoising_steps": 20,
+  "duration_s": 61.684,
+  "including_load_s": 61.717,
+  "peak_allocated_mib": 1864.2,
+  "peak_reserved_mib": 1964.0,
+  "input": "input.png",
+  "control": "balanced_control.png",
+  "source": "balanced_source.png",
+  "output": "contrast_4.png"
+}

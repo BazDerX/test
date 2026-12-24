@@ -40,7 +40,8 @@ private class PhotoPlacementView(
     private val channel = MethodChannel(messenger, "sanaa/photo_placement/$id")
     private var startup: MethodChannel.Result? = null
     private var preview: MethodChannel.Result? = null
-    private var dimensions: String? = null
+    private var ready = false
+    private var loading: MethodChannel.Result? = null
     private var failure: String? = null
     private var disposed = false
 
@@ -76,7 +77,7 @@ private class PhotoPlacementView(
             }
             val asset = when {
                 path in scripts -> "web$path"
-                path in models -> path.removePrefix("/assets/")
+                modelPath.matches(path) -> path.removePrefix("/assets/")
                 else -> null
             }
             if (asset != null) {
@@ -107,9 +108,18 @@ private class PhotoPlacementView(
             "ready" -> {
                 when {
                     failure != null -> result.error("renderer", failure, null)
-                    dimensions != null -> result.success(dimensions)
+                    ready -> result.success(null)
                     else -> startup = result
                 }
+            }
+            "load" -> {
+                val path = call.arguments as String
+                if (!modelPath.matches("/assets/$path") || loading != null) {
+                    result.error("model", "Invalid or busy model request", null)
+                    return
+                }
+                loading = result
+                view.evaluateJavascript("sanaaAndroid.load(${JSONObject.quote(path)})", null)
             }
             "draw" -> {
                 val args = call.arguments as List<*>
@@ -148,11 +158,27 @@ private class PhotoPlacementView(
 
     private inner class Bridge {
         @JavascriptInterface
-        fun ready(value: String) {
+        fun loaded(value: String) {
+            view.post {
+                loading?.success(value)
+                loading = null
+            }
+        }
+
+        @JavascriptInterface
+        fun loadFailed(message: String) {
+            view.post {
+                loading?.error("model", message, null)
+                loading = null
+            }
+        }
+
+        @JavascriptInterface
+        fun ready() {
             view.post {
                 if (!disposed && failure == null) {
-                    dimensions = value
-                    startup?.success(value)
+                    ready = true
+                    startup?.success(null)
                     startup = null
                 }
             }
@@ -185,6 +211,8 @@ private class PhotoPlacementView(
         disposed = true
         channel.setMethodCallHandler(null)
         startup?.error("closed", "Photo placement closed", null)
+        loading?.error("closed", "Photo placement closed", null)
+        loading = null
         preview?.error("closed", "Photo placement closed", null)
         startup = null
         preview = null
@@ -200,9 +228,6 @@ private class PhotoPlacementView(
             "/vendor/three/three.module.min.js", "/vendor/three/three.core.min.js",
             "/vendor/three/GLTFLoader.js", "/vendor/three/BufferGeometryUtils.js",
         )
-        private val models = setOf(
-            "woo_balance_chair", "sofa4_terra", "woo_lake_s_160", "woo_cover_round",
-        )
-            .map { "/assets/assets/models/$it.glb" }.toSet()
+        private val modelPath = Regex("/assets/assets/models/[A-Za-z0-9_-]+[.]glb")
     }
 }

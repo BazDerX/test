@@ -18,6 +18,7 @@ def main():
     project = ROOT / "runs" / "segmentation"
     if (project / args.name).exists():
         raise SystemExit("Run directory already exists. Use --name for a fresh run.")
+    
     YOLO(str(ROOT / "yolo11n-seg.pt")).train(
         data=str(ROOT / "datasets" / "furniture_ready" / "data.yaml"),
         epochs=10, imgsz=args.imgsz, batch=1, device=0, workers=0,

@@ -15,7 +15,7 @@ class FurnitureModelCatalogScreen extends StatelessWidget {
     body: ListView(
       padding: const EdgeInsets.all(24),
       children: [
-        const Text('Загварыг сонгож 3D болон AR-аар үзээрэй.'),
+        const Text('Загварыг сонгож 3D-ээр үзээрэй.'),
         const SizedBox(height: 16),
         for (final model in FurnitureStore.instance.products.where(
           (item) => item.modelAvailable,
@@ -24,7 +24,7 @@ class FurnitureModelCatalogScreen extends StatelessWidget {
             child: ListTile(
               leading: const Icon(Icons.view_in_ar_outlined),
               title: Text(model.name),
-              subtitle: const Text('3D / AR'),
+              subtitle: const Text('3D загвар'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.push<void>(
                 context,
@@ -124,11 +124,7 @@ class _FurnitureModelViewerScreenState
                                     .toString()
                               : widget.modelPath,
                           alt: '${widget.name} 3D загвар',
-                          ar: !kIsWeb,
-                          arModes: const ['scene-viewer'],
-                          arPlacement: ArPlacement.floor,
-                          // Android's plugin handoff currently drops this setting; see AR_RENDERING.md.
-                          arScale: ArScale.fixed,
+                          ar: false,
                           cameraControls: true,
                           backgroundColor: const Color(0xFFF4F2EC),
                           environmentImage: 'neutral',
@@ -136,25 +132,14 @@ class _FurnitureModelViewerScreenState
                           shadowIntensity: 1.0,
                           shadowSoftness: 0.8,
                           debugLogging: false,
-                          innerModelViewerHtml: kIsWeb
-                              ? null
-                              : '''
-                            <button slot="ar-button" id="ar-button">AR-аар үзэх</button>
-                          ''',
-                          relatedCss: '''
-                            #ar-button { position: absolute; bottom: 18px; left: 50%;
-                              transform: translateX(-50%); border: 0; border-radius: 24px;
-                              padding: 12px 24px; color: white; background: #2b5343;
-                              font-size: 15px; font-weight: 600; }
-                          ''',
                         ),
                       ),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(24, 12, 24, 20),
                         child: Text(
                           kIsWeb
-                              ? 'Загварыг хулганаар чирж эргүүлж, дугуйгаар нь томруулж үзнэ. AR-г Android төхөөрөмж дээр ашиглана.'
-                              : 'Загварыг хуруугаараа эргүүлж үзнэ. AR товч харагдахгүй бол Google апп болон Google Play Services for AR-ыг шалгана уу. Хэмжээг бүтээгдэхүүний мэдээллээр баталгаажуулна уу.',
+                              ? 'Загварыг хулганаар чирж эргүүлж, дугуйгаар нь томруулж үзнэ.'
+                              : 'Загварыг чирж эргүүлнэ. Хоёр хуруугаар томруулж, жижигрүүлнэ.',
                           style: const TextStyle(
                             color: AppTheme.muted,
                             fontSize: 12,

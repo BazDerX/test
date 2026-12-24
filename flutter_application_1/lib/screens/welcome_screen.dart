@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 
-import '../theme/app_theme.dart';
-import '../widgets/primary_button.dart';
+import '../widgets/auth_layout.dart';
 
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key});
   @override
   Widget build(BuildContext context) => Scaffold(
+    backgroundColor: authBackground,
     body: SafeArea(
+      minimum: const EdgeInsets.only(top: 60, bottom: 20),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 520),
@@ -15,89 +16,92 @@ class WelcomeScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(24, 26, 24, 16),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'SANAA',
-                        style: TextStyle(
-                          fontSize: 23,
-                          fontWeight: FontWeight.w700,
-                        ),
+                // The 140px artwork includes about 17px of transparent left margin.
+                Padding(
+                  padding: const EdgeInsets.only(left: 24 - 17),
+                  child: ClipRect(
+                    child: Align(
+                      alignment: const Alignment(-1, -0.44),
+                      heightFactor: 97 / 140,
+                      child: Image.asset(
+                        'assets/images/sanaa_logo.png',
+                        width: 140,
+                        height: 140,
+                        semanticLabel: 'SANAA',
                       ),
-                      Text(
-                        'AI + AR',
-                        style: TextStyle(fontSize: 12, color: AppTheme.green),
+                    ),
+                  ),
+                ),
+                AspectRatio(
+                  aspectRatio: 393 / 445,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Image.asset(
+                        'assets/images/living_room.png',
+                        fit: BoxFit.cover,
+                        excludeFromSemantics: true,
+                      ),
+                      const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0x00f6f5f0), authBackground],
+                            stops: [0.77, 1],
+                          ),
+                        ),
                       ),
                     ],
                   ),
                 ),
-                Image.asset(
-                  'assets/images/living_room.png',
-                  width: double.infinity,
-                  fit: BoxFit.cover,
-                  excludeFromSemantics: true,
-                ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(28, 18, 28, 24),
+                  padding: const EdgeInsets.fromLTRB(24, 17, 24, 0),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'ТАНЫ ГЭР. ТАНЫ САНАА.',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: AppTheme.green,
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-                      const Text(
-                        'ЕНГИЙН ЭХЛЭЛ\nЭНД БАЙНА',
+                        'Таны гэр\nТаны санаа',
                         style: TextStyle(
                           fontSize: 32,
-                          height: 1.44,
-                          fontWeight: FontWeight.w500,
-                          letterSpacing: -0.5,
+                          height: 38 / 32,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xff216545),
                         ),
                       ),
-                      const SizedBox(height: 16),
-                      const Text(
-                        'Өрөөгөө зурагла. AI-аар тохижуул. Тавилгаа авахаасаа өмнө AR-аар туршаарай.',
-                        style: TextStyle(
-                          color: AppTheme.muted,
-                          fontSize: 14,
-                          height: 1.5,
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-                      Row(
-                        children: List.generate(
-                          3,
-                          (i) => Container(
-                            margin: const EdgeInsets.only(right: 6),
-                            width: i == 0 ? 24 : 6,
-                            height: 5,
-                            decoration: BoxDecoration(
-                              color: i == 0 ? AppTheme.green : AppTheme.border,
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-                      PrimaryButton(
-                        label: 'Бүртгүүлэх',
+                      const SizedBox(height: 32),
+                      AuthButton(
+                        welcome: true,
+                        label: 'Эхлэх',
                         onPressed: () =>
                             Navigator.pushNamed(context, '/register'),
                       ),
-                      const SizedBox(height: 18),
-                      PrimaryButton(
-                        label: 'Нэвтрэх',
-                        secondary: true,
-                        onPressed: () => Navigator.pushNamed(context, '/login'),
+                      Center(
+                        child: TextButton(
+                          onPressed: () =>
+                              Navigator.pushNamed(context, '/login'),
+                          child: const Wrap(
+                            spacing: 8,
+                            children: [
+                              Text(
+                                'Бүртгэлтэй юу?',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  color: Color(0xff69736f),
+                                  fontWeight: FontWeight.normal,
+                                ),
+                              ),
+                              Text(
+                                'Нэвтрэх',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  color: authGreen,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ],
                   ),

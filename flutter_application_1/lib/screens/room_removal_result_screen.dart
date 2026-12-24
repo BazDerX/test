@@ -76,6 +76,7 @@ class _RoomRemovalResultScreenState extends State<RoomRemovalResultScreen> {
             originalPath: originalPath,
             emptyPath: emptyPath,
             previewPath: emptyPath,
+            photoCalibration: existing?.photoCalibration,
             roomWidthMeters: existing?.roomWidthMeters,
             roomLengthMeters: existing?.roomLengthMeters,
           ),

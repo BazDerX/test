@@ -56,10 +56,18 @@ class _AiProcessingScreenState extends State<AiProcessingScreen> {
       while (mounted && !_cancelled) {
         setState(() => _job = job);
         if (job.status == 'completed') {
-          if (job.outputImageId == null) {
+          final output = job.outputImageId;
+          if (output == null ||
+              output.isEmpty ||
+              output == widget.draft.sourceImageId ||
+              output == widget.draft.workingImageId) {
+            _job = null;
             throw const AiApiException('Сервер үр дүнгийн зураг буцаасангүй.');
           }
-          final bytes = await _api.imageBytes(job.outputImageId!);
+          final bytes = await _api.imageBytes(output);
+          if (bytes.isEmpty) {
+            throw const AiApiException('Үр дүнгийн зураг хоосон байна.');
+          }
           if (!mounted || _cancelled) return;
           _leaving = true;
           Navigator.pushReplacement(
@@ -84,7 +92,11 @@ class _AiProcessingScreenState extends State<AiProcessingScreen> {
         });
         await _wait!.future;
         if (_cancelled || !mounted) return;
-        job = await _api.job(job.id);
+        final update = await _api.job(job.id);
+        if (update.id != job.id) {
+          throw const AiApiException('Серверийн ажлын дугаар зөрсөн байна.');
+        }
+        job = update;
       }
     } catch (error) {
       if (mounted && !_cancelled) {

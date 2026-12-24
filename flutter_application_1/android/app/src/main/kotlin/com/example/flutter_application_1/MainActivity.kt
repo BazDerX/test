@@ -54,7 +54,13 @@ class MainActivity : FlutterActivity() {
                         result.error("invalid_catalog", "No valid bundled furniture models", null)
                         return@setMethodCallHandler
                     }
+                    val initialId = call.argument<String>("initialProductId")
+                    if (initialId != null && models.singleOrNull { it.id == initialId } == null) {
+                        result.error("invalid_product", "Unknown or ambiguous AR product", null)
+                        return@setMethodCallHandler
+                    }
                     val intent = Intent(this, FurnitureArActivity::class.java).apply {
+                        if (initialId != null) putExtra("initial_product_id", initialId)
                         putStringArrayListExtra("model_names", ArrayList(models.map { it.name }))
                         putStringArrayListExtra("model_paths", ArrayList(models.map { it.path }))
                         putStringArrayListExtra("model_ids", ArrayList(models.map { it.id }))

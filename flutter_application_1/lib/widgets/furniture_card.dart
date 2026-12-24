@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'sanaa_panels.dart';
 
 class FurnitureCard extends StatefulWidget {
   const FurnitureCard({
@@ -80,76 +81,105 @@ class _FurnitureCardState extends State<FurnitureCard> {
   Widget build(BuildContext context) => MouseRegion(
     onEnter: _onEnter,
     onExit: _onExit,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Stack(
-          children: [
-            InkWell(
-              onTap: widget.onTap,
-              borderRadius: BorderRadius.circular(16),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: AspectRatio(
-                  aspectRatio: 1.03,
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 250),
-                    child: widget.images.isEmpty
-                        ? const SizedBox.expand()
-                        : Image.asset(
-                            widget.images[_imageIndex],
-                            key: ValueKey(widget.images[_imageIndex]),
-                            fit: BoxFit.cover,
-                            width: double.infinity,
-                            height: double.infinity,
-                            errorBuilder: (_, _, _) => const SizedBox.expand(),
-                          ),
+    child: SanaaPanel(
+      radius: 18,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Stack(
+            children: [
+              InkWell(
+                onTap: widget.onTap,
+                borderRadius: BorderRadius.circular(14),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: AspectRatio(
+                    aspectRatio: 1.03,
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 250),
+                      child: widget.images.isEmpty
+                          ? const SizedBox.expand()
+                          : Image.asset(
+                              widget.images[_imageIndex],
+                              key: ValueKey(widget.images[_imageIndex]),
+                              fit: BoxFit.cover,
+                              width: double.infinity,
+                              height: double.infinity,
+                              errorBuilder: (_, _, _) =>
+                                  const SizedBox.expand(),
+                            ),
+                    ),
                   ),
                 ),
               ),
-            ),
-            Positioned(
-              top: 8,
-              right: 8,
-              child: SizedBox(
-                width: 30,
-                height: 30,
-                child: IconButton.filled(
-                  tooltip: widget.favorite ? 'Хадгалснаас хасах' : 'Хадгалах',
-                  style: IconButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: AppTheme.green,
-                    padding: EdgeInsets.zero,
-                  ),
-                  onPressed: widget.onFavorite,
-                  icon: Icon(
-                    widget.favorite ? Icons.favorite : Icons.favorite_border,
-                    size: 17,
+              Positioned(
+                top: 8,
+                right: 8,
+                child: SizedBox(
+                  width: 34,
+                  height: 34,
+                  child: IconButton.filled(
+                    tooltip: widget.favorite ? 'Хадгалснаас хасах' : 'Хадгалах',
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: AppTheme.green,
+                      padding: EdgeInsets.zero,
+                    ),
+                    onPressed: widget.onFavorite,
+                    icon: Icon(
+                      widget.favorite ? Icons.favorite : Icons.favorite_border,
+                      size: 17,
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        InkWell(
-          onTap: widget.onTap,
-          child: Text(widget.name, style: const TextStyle(fontSize: 13)),
-        ),
-        const SizedBox(height: 5),
-        Text(
-          widget.price,
-          style: const TextStyle(
-            color: AppTheme.green,
-            fontWeight: FontWeight.w600,
+            ],
           ),
-        ),
-        const SizedBox(height: 7),
-        Text(
-          '${widget.company.isEmpty ? '' : '${widget.company} · '}${widget.has3DModel ? '3D / AR' : '3D загваргүй'}',
-          style: const TextStyle(fontSize: 10, color: AppTheme.muted),
-        ),
-      ],
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 14, 12, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                InkWell(
+                  onTap: widget.onTap,
+                  child: Text(
+                    widget.name,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      height: 1.4,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  widget.price,
+                  style: const TextStyle(
+                    color: AppTheme.green,
+                    fontSize: 16,
+                    fontFamilyFallback: [
+                      'Noto Sans Symbols',
+                      'Segoe UI Symbol',
+                      'Arial',
+                    ],
+                    height: 1.3,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  '${widget.company.isEmpty ? '' : '${widget.company} · '}${widget.has3DModel ? '3D / AR' : '3D загваргүй'}',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    height: 1.45,
+                    color: SanaaPanel.secondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     ),
   );
 }

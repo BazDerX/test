@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import '../services/room_image_service.dart';
 import 'design_preferences.dart';
+import 'photo_geometry.dart';
 
 class SelectedObjectMask {
   const SelectedObjectMask({
@@ -76,6 +77,7 @@ class SavedDesignProject {
     this.backgroundImageId,
     this.roomWidthMeters,
     this.roomLengthMeters,
+    this.photoCalibration,
   });
   final String id, name, jobId, sourceImageId, outputImageId;
   final DesignPreferences preferences;
@@ -86,6 +88,7 @@ class SavedDesignProject {
   final bool saved;
   final String? backgroundImageId;
   final double? roomWidthMeters, roomLengthMeters;
+  final PhotoCalibration? photoCalibration;
   factory SavedDesignProject.fromJson(Map<String, dynamic> json) =>
       SavedDesignProject(
         id: json['id'] as String,
@@ -102,6 +105,11 @@ class SavedDesignProject {
         emptyPath: json['empty_path'] as String?,
         previewPath: json['preview_path'] as String?,
         roomId: json['room_id'] as String?,
+        photoCalibration: json['photo_camera'] == null
+            ? null
+            : PhotoCalibration.fromJson(
+                Map<String, dynamic>.from(json['photo_camera'] as Map),
+              ),
         roomWidthMeters: (json['room_width_m'] as num?)?.toDouble(),
         roomLengthMeters: (json['room_length_m'] as num?)?.toDouble(),
         updated: (json['updated'] as num?)?.toDouble(),
@@ -128,6 +136,7 @@ class SavedDesignProject {
     'empty_path': emptyPath,
     'preview_path': previewPath,
     'room_id': roomId,
+    if (photoCalibration != null) 'photo_camera': photoCalibration!.toJson(),
     'room_width_m': roomWidthMeters,
     'room_length_m': roomLengthMeters,
     'saved': saved,
@@ -137,6 +146,7 @@ class SavedDesignProject {
     String? name,
     String? previewPath,
     List<PlacedFurniture>? placements,
+    PhotoCalibration? photoCalibration,
     ({double? width, double? length})? roomDimensions,
   }) => SavedDesignProject(
     id: id,
@@ -153,6 +163,7 @@ class SavedDesignProject {
     previewPath: previewPath ?? this.previewPath,
     roomId: roomId,
     placements: placements ?? this.placements,
+    photoCalibration: photoCalibration ?? this.photoCalibration,
     roomWidthMeters: roomDimensions == null
         ? roomWidthMeters
         : roomDimensions.width,
@@ -172,10 +183,19 @@ class PlacedFurniture {
     this.scale = 1,
     this.rotation = 0,
     this.layerOrder = 0,
+    this.worldX,
+    this.photoOffsetY = 0,
+    this.worldZ,
+    this.modelScale,
+    this.dimensionStatus,
   });
   final String instanceId, furnitureId;
   double x, y, scale, rotation;
   int layerOrder;
+  double? worldX, worldZ, modelScale;
+  // Non-zero only for approximate placements outside the usable floor.
+  double photoOffsetY;
+  String? dimensionStatus;
   Map<String, dynamic> toJson() => {
     'instance_id': instanceId,
     'furniture_id': furnitureId,
@@ -184,6 +204,10 @@ class PlacedFurniture {
     'scale': scale,
     'rotation': rotation,
     'layer': layerOrder,
+    if (worldX != null) 'world_m': [worldX, 0, worldZ],
+    if (photoOffsetY != 0) 'photo_offset_y': photoOffsetY,
+    if (modelScale != null) 'model_scale': modelScale,
+    if (dimensionStatus != null) 'dimension_status': dimensionStatus,
   };
   factory PlacedFurniture.fromJson(Map<String, dynamic> j) => PlacedFurniture(
     instanceId: j['instance_id'] as String,
@@ -193,5 +217,10 @@ class PlacedFurniture {
     scale: (j['scale'] as num).toDouble(),
     rotation: (j['rotation'] as num).toDouble(),
     layerOrder: j['layer'] as int,
+    worldX: (j['world_m']?[0] as num?)?.toDouble(),
+    photoOffsetY: (j['photo_offset_y'] as num?)?.toDouble() ?? 0,
+    worldZ: (j['world_m']?[2] as num?)?.toDouble(),
+    modelScale: (j['model_scale'] as num?)?.toDouble(),
+    dimensionStatus: j['dimension_status'] as String?,
   );
 }

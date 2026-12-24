@@ -50,7 +50,8 @@ class ProjectDetailsScreen extends StatelessWidget {
       final hasGlbEditor =
           supportsGlbPhotoEditor &&
           p.emptyPath != null &&
-          (p.id.startsWith('local-placement-') ||
+          (p.photoCalibration != null ||
+              p.id.startsWith('local-placement-') ||
               p.id.startsWith('local-removal-') ||
               (p.backgroundImageId != null &&
                   p.backgroundImageId != p.sourceImageId));
@@ -70,7 +71,9 @@ class ProjectDetailsScreen extends StatelessWidget {
             borderRadius: BorderRadius.circular(18),
             child: AspectRatio(
               aspectRatio: 1.36,
-              child: ProjectImage(path: p.previewPath),
+              child: ProjectImage(
+                path: p.previewPath ?? p.emptyPath ?? p.originalPath,
+              ),
             ),
           ),
           const SizedBox(height: 20),

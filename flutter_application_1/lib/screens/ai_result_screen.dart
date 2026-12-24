@@ -180,6 +180,7 @@ class _AiResultScreenState extends State<AiResultScreen> {
       BeforeAfterSlider(
         before: widget.draft.sourceImage.bytes,
         after: widget.generatedBytes,
+        fit: BoxFit.contain,
       ),
       const SizedBox(height: 16),
       Text(
@@ -216,8 +217,11 @@ class _AiResultScreenState extends State<AiResultScreen> {
               onPressed: _busy
                   ? null
                   : () {
-                      widget.draft.preferences = widget.draft.preferences
-                          .copyWith(seed: widget.draft.preferences.seed + 1);
+                      widget
+                          .draft
+                          .preferences = widget.draft.preferences.copyWith(
+                        seed: (widget.draft.preferences.seed + 1) % 0x100000000,
+                      );
                       Navigator.pushReplacement<void, void>(
                         context,
                         MaterialPageRoute(

@@ -1,0 +1,25 @@
+{
+  "base_model": "stable-diffusion-v1-5/stable-diffusion-v1-5",
+  "controlnet": "lllyasviel/control_v11p_sd15_canny",
+  "seed": 42,
+  "steps": 20,
+  "strength": 0.65,
+  "controlnet_conditioning_scale": 0.75,
+  "guidance_scale": 6.5,
+  "inference_size": [
+    448,
+    312
+  ],
+  "structured_prompt": "Photorealistic living room, Scandinavian, pale wood, airy functional design, sand beige and cream. Modern living room with a dark green velvet sofa and white marble coffee table.",
+  "negative_prompt": "floating furniture, distorted architecture, blocked windows, warped doors, unrealistic perspective, text, watermark, clutter",
+  "architecture_guaranteed": false,
+  "catalog_prices_verified": false,
+  "duration_s": 62.61993110000185,
+  "including_load_s": 85.2317867999991,
+  "peak_allocated_mib": 1692.29541015625,
+  "peak_reserved_mib": 1824.0,
+  "original_prompt": "Modern living room with a dark green velvet sofa and white marble coffee table.",
+  "scheduler": "PNDMScheduler",
+  "dtype": "torch.float32",
+  "pipeline": "StableDiffusionControlNetImg2ImgPipeline"
+}

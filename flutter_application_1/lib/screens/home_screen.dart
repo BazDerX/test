@@ -2,12 +2,16 @@ import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/sanaa_panels.dart';
 import '../widgets/bottom_navigation.dart';
 import '../widgets/furniture_card.dart';
 import '../widgets/placeholder_page.dart';
 import '../services/design_draft_store.dart';
 import 'style_selection_screen.dart';
 import 'projects_screen.dart';
+import 'project_details_screen.dart';
+import '../services/project_store.dart';
+import '../widgets/project_image.dart';
 import '../services/furniture_store.dart';
 import '../models/design_preferences.dart';
 import '../models/room_design_project.dart';
@@ -66,12 +70,27 @@ class _HomeScreenState extends State<HomeScreen> {
       Expanded(
         child: Text(
           title,
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+          style: const TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w600,
+            height: 1.25,
+          ),
         ),
       ),
       TextButton(
         onPressed: onTap,
-        child: Text(action, style: const TextStyle(fontSize: 12)),
+        style: TextButton.styleFrom(
+          padding: EdgeInsets.zero,
+          alignment: Alignment.centerRight,
+        ),
+        child: Text(
+          action,
+          style: const TextStyle(
+            fontFamily: 'Roboto',
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
       ),
     ],
   );
@@ -113,101 +132,214 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     ),
   );
-  Widget _project() => InkWell(
-    onTap: () => _detail(
-      'Миний зочны өрөө',
-      'Скандинав · 2 тавилга · Хадгалсан\nТөслийн засварлагч удахгүй нэмэгдэнэ.',
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _photo('home_living_room', 342 / 210),
-        const SizedBox(height: 8),
-        const Row(
-          children: [
-            Expanded(
+  late final _projectsReady = ProjectStore.instance.load();
+
+  Widget _project() => FutureBuilder<void>(
+    future: _projectsReady,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return const Text('Төслүүдийг уншиж чадсангүй.');
+      }
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const LinearProgressIndicator();
+      }
+      final store = ProjectStore.instance;
+      return ListenableBuilder(
+        listenable: store,
+        builder: (context, _) {
+          SavedDesignProject? latest;
+          for (final item in store.items) {
+            if (item.saved &&
+                (latest == null ||
+                    (item.updated ?? item.created) >
+                        (latest.updated ?? latest.created))) {
+              latest = item;
+            }
+          }
+          if (latest == null) {
+            return const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
               child: Text(
-                'Миний зочны өрөө',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
+                'Хадгалсан төсөл алга.',
+                style: TextStyle(
+                  color: SanaaPanel.secondary,
+                  fontSize: 14,
+                  height: 1.45,
+                ),
+              ),
+            );
+          }
+          return _projectCard(latest);
+        },
+      );
+    },
+  );
+
+  Widget _projectCard(SavedDesignProject project) {
+    final style = project.preferences.style;
+    final date = DateTime.fromMillisecondsSinceEpoch(
+      ((project.updated ?? project.created) * 1000).round(),
+    );
+    return SanaaPanel(
+      child: InkWell(
+        onTap: () => Navigator.push<void>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ProjectDetailsScreen(projectId: project.id),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: AspectRatio(
+                aspectRatio: 353 / 212,
+                child: ProjectImage(
+                  key: ValueKey(project.id),
+                  path:
+                      project.previewPath ??
+                      project.emptyPath ??
+                      project.originalPath,
+                ),
               ),
             ),
-            Text(
-              'Өнөөдөр · 10:24',
-              style: TextStyle(fontSize: 11, color: AppTheme.muted),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(15, 12, 15, 13),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          project.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            height: 1.3,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        date.toString().substring(0, 10),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: SanaaPanel.secondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${DesignPreferences.styles[style] ?? style} · ${project.placements.length} тавилга · Хадгалсан',
+                    style: const TextStyle(fontSize: 12, color: AppTheme.green),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
-        const SizedBox(height: 6),
-        const Text(
-          'Скандинав · 2 тавилга · Хадгалсан',
-          style: TextStyle(fontSize: 12, color: AppTheme.green),
-        ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
+
   Widget _home() => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          const Text(
-            'SANAA',
-            style: TextStyle(fontSize: 23, fontWeight: FontWeight.w700),
+          // Keep the cart row height while compensating for the PNG's clear margins.
+          SizedBox(
+            width: 44,
+            height: 48,
+            child: OverflowBox(
+              minWidth: 84,
+              maxWidth: 84,
+              minHeight: 84,
+              maxHeight: 84,
+              alignment: const Alignment(0.11, -0.12),
+              child: Image.asset(
+                'assets/images/sanaa_logo_s.png',
+                fit: BoxFit.contain,
+                semanticLabel: 'Sanaa',
+              ),
+            ),
           ),
-          FurnitureCartButton(store: _furniture),
+          Flexible(child: FurnitureCartButton(store: _furniture, pill: true)),
         ],
       ),
       const SizedBox(height: 18),
       Text(
         'Сайн уу, ${AuthService.instance.displayName} 👋',
-        style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w500),
+        style: const TextStyle(
+          fontSize: 28,
+          fontFamilyFallback: ['Noto Color Emoji', 'Segoe UI Emoji'],
+          height: 1.25,
+          fontWeight: FontWeight.w600,
+          letterSpacing: -.6,
+        ),
       ),
-      const SizedBox(height: 6),
+      const SizedBox(height: 4),
       const Text(
         'Өнөөдөр гэртээ шинэ өнгө нэмье.',
-        style: TextStyle(color: AppTheme.muted),
+        style: TextStyle(color: SanaaPanel.secondary, fontSize: 14),
       ),
-      const SizedBox(height: 20),
-      Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: const Color(0xFFEEEAE2),
-          borderRadius: BorderRadius.circular(22),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Таны өрөөний шинэ боломж.',
-              style: TextStyle(
-                fontSize: 23,
-                height: 1.4,
-                fontWeight: FontWeight.w500,
+      const SizedBox(height: 18),
+      SanaaPanel(
+        accent: true,
+        radius: 22,
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Таны өрөөний шинэ боломж.',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 26,
+                  height: 1.25,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
-            ),
-            const SizedBox(height: 14),
-            const Text(
-              'Камераар скан хийх эсвэл өрөөний зургаа оруулаарай.',
-              style: TextStyle(fontSize: 13, color: AppTheme.muted),
-            ),
-            const SizedBox(height: 14),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: () => Navigator.pushNamed(context, '/room-design'),
-                icon: const Icon(Icons.crop_free, size: 18),
-                label: const Text('Өрөөгөө тохижуулах'),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(52),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
+              const SizedBox(height: 12),
+              const Text(
+                'Камераар скан хийх эсвэл өрөөний зургаа оруулаарай.',
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.5,
+                  color: Color(0xFFE0EEE5),
+                ),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () => Navigator.pushNamed(context, '/room-design'),
+                  icon: const Icon(Icons.crop_free, size: 18),
+                  label: const Text('Өрөөгөө тохижуулах'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: SanaaPanel.mint,
+                    foregroundColor: AppTheme.green,
+                    minimumSize: const Size.fromHeight(46),
+                    textStyle: const TextStyle(
+                      fontFamily: 'Roboto',
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
       const SizedBox(height: 12),
@@ -216,7 +348,7 @@ class _HomeScreenState extends State<HomeScreen> {
         'Бүх төсөл',
         () => setState(() => _selected = 3),
       ),
-      const SizedBox(height: 8),
+      const SizedBox(height: 4),
       _project(),
       const SizedBox(height: 12),
       _section(
@@ -227,27 +359,33 @@ class _HomeScreenState extends State<HomeScreen> {
           'Санааны цуглуулга удахгүй нэмэгдэнэ.',
         ),
       ),
-      const SizedBox(height: 8),
-      InkWell(
-        onTap: () => _detail(
-          'Амрах орон зайн дулаан мэдрэмж',
-          'Дулаан өнгө, байгалийн материал — өдөр тутмын тайван орон зай.',
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _photo('bedroom', 342 / 191),
-            const SizedBox(height: 18),
-            const Text(
-              'Амрах орон зайн дулаан мэдрэмж',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500),
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'Дулаан өнгө, байгалийн материал — өдөр тутмын тайван орон зай.',
-              style: TextStyle(fontSize: 13, color: AppTheme.muted),
-            ),
-          ],
+      const SizedBox(height: 4),
+      SanaaPanel(
+        child: InkWell(
+          onTap: () => _detail(
+            'Амрах орон зайн дулаан мэдрэмж',
+            'Дулаан өнгө, байгалийн материал — өдөр тутмын тайван орон зай.',
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _photo('bedroom', 342 / 191),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(15, 12, 15, 4),
+                child: Text(
+                  'Амрах орон зайн дулаан мэдрэмж',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500),
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(15, 0, 15, 14),
+                child: Text(
+                  'Дулаан өнгө, байгалийн материал — өдөр тутмын тайван орон зай.',
+                  style: TextStyle(fontSize: 13, color: SanaaPanel.secondary),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
       const SizedBox(height: 12),
@@ -256,7 +394,7 @@ class _HomeScreenState extends State<HomeScreen> {
         'Дэлгэрэнгүй',
         () => setState(() => _selected = 1),
       ),
-      const SizedBox(height: 8),
+      const SizedBox(height: 4),
       _products(),
     ],
   );
@@ -309,6 +447,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _furniture,
     builder: (context, _) => Scaffold(
+      backgroundColor: _selected == 0 ? SanaaPanel.background : null,
       body: _selected == 4
           ? const ProfileScreen(embedded: true)
           : _selected == 3
@@ -319,12 +458,13 @@ class _HomeScreenState extends State<HomeScreen> {
           ? const FurnishOptions()
           : SafeArea(
               bottom: false,
-              child: Center(
+              child: Align(
+                alignment: Alignment.topCenter,
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 520),
                   child: SingleChildScrollView(
                     key: ValueKey(_selected),
-                    padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
                     child: _destination(),
                   ),
                 ),
@@ -332,6 +472,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
       bottomNavigationBar: SanaaBottomNavigation(
         selected: _selected,
+        highlightSelection: true,
         onSelected: (i) => setState(() => _selected = i),
       ),
     ),

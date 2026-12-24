@@ -304,13 +304,14 @@ class AiApiService {
   }
 
   Future<AiGenerationJob> generate(RoomDesignProject draft) async {
-    await ensureUploaded(draft);
+    final preferences = draft.preferences;
     final fromSource = draft.workflow == DesignWorkflow.generation;
+    await ensureUploaded(draft);
     final result = await _json(
       'POST',
       '/api/generate',
       body: {
-        ...draft.preferences.toJson(),
+        ...preferences.toJson(),
         'room_id': draft.roomId,
         'image_id': fromSource ? draft.sourceImageId : draft.workingImageId,
         'mask_ids': fromSource
@@ -318,7 +319,11 @@ class AiApiService {
             : draft.masks.map((m) => m.id).toList(),
       },
     );
-    return AiGenerationJob.fromJson(result);
+    final job = AiGenerationJob.fromJson(result);
+    if (job.id.isEmpty || draft.previousJobIds.contains(job.id)) {
+      throw const AiApiException('Сервер шинэ ажил үүсгэсэнгүй.');
+    }
+    return job;
   }
 
   Future<AiGenerationJob> job(String id) async =>

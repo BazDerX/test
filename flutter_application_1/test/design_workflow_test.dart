@@ -29,6 +29,31 @@ void main() {
     ),
   );
 
+  test(
+    'Generation sends UTF-8 instructions and rejects a reused job',
+    () async {
+      final room = await draft();
+      room.workflow = DesignWorkflow.generation;
+      room.roomId = 'room';
+      room.sourceImageId = 'source';
+      room.previousJobIds.add('old-job');
+      const prompt = 'Хар буйдан, дугуй модон ширээтэй зочны өрөө';
+      room.preferences = room.preferences.copyWith(prompt: prompt, seed: 123);
+      final api = AiApiService(
+        baseUrl: 'http://127.0.0.1:8000',
+        token: 'test',
+        client: MockClient((request) async {
+          final body = jsonDecode(utf8.decode(request.bodyBytes)) as Map;
+          expect(body['prompt'], prompt);
+          expect(body['seed'], 123);
+          return http.Response('{"id":"old-job","status":"completed"}', 202);
+        }),
+      );
+      addTearDown(api.close);
+      await expectLater(api.generate(room), throwsA(isA<AiApiException>()));
+    },
+  );
+
   test('Cover touch mapping accounts for centered source crop', () {
     final mapping = ImageCoverTransform(
       const Size(1200, 600),

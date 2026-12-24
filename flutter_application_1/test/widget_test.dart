@@ -4,9 +4,46 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_application_1/main.dart';
 import 'package:flutter_application_1/screens/home_screen.dart';
+import 'package:flutter_application_1/screens/welcome_screen.dart';
+import 'package:flutter_application_1/services/auth_service.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  testWidgets('Logout requires confirmation and clears the route stack', (
+    tester,
+  ) async {
+    final auth = AuthService.instance;
+    await tester.pumpWidget(const SanaaApp());
+    final login = auth.login('sar@example.mn', 'Sanaa123');
+    await tester.pump(const Duration(seconds: 1));
+    await login;
+    await auth.updateProfile('Саруул', 'sar@example.mn', '99112233');
+    Navigator.of(tester.element(find.byType(WelcomeScreen))).pushNamed('/home');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Профайл'));
+    await tester.pumpAndSettle();
+    final logout = find.widgetWithText(FilledButton, 'Гарах');
+    await tester.ensureVisible(logout);
+    await tester.tap(logout);
+    await tester.pumpAndSettle();
+    expect(find.text('Гарах уу?'), findsOneWidget);
+    await tester.tap(find.text('Болих'));
+    await tester.pumpAndSettle();
+    expect(auth.displayName, 'Саруул');
+    await tester.tap(logout);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Гарах'));
+    await tester.pumpAndSettle();
+    expect(auth.displayName, 'Хэрэглэгч');
+    expect(auth.email, isEmpty);
+    expect(auth.phone, isEmpty);
+    final welcome = find.byType(WelcomeScreen);
+    expect(welcome, findsOneWidget);
+    expect(Navigator.canPop(tester.element(welcome)), isFalse);
+    expect(find.byType(HomeScreen, skipOffstage: false), findsNothing);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('sanaa.profile.sar%40example.mn.name'), 'Саруул');
+  });
   testWidgets(
     'Furnish tab opens native AR directly and preserves the photo route',
     (tester) async {
@@ -57,10 +94,10 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(const SanaaApp());
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Бүртгүүлэх'));
-    await tester.tap(find.text('Бүртгүүлэх'));
+    await tester.ensureVisible(find.text('Эхлэх'));
+    await tester.tap(find.text('Эхлэх'));
     await tester.pumpAndSettle();
-    final submit = find.widgetWithText(FilledButton, 'Бүртгэл үүсгэх');
+    final submit = find.widgetWithText(FilledButton, 'Бүртгүүлэх');
     await tester.ensureVisible(submit);
     await tester.tap(submit);
     await tester.pumpAndSettle();
@@ -71,6 +108,8 @@ void main() {
       'saruul@example.mn',
     );
     await tester.enterText(find.byType(TextFormField).at(2), 'Sanaa123');
+    await tester.enterText(find.byType(TextFormField).at(3), 'Sanaa123');
+    await tester.pump();
     await tester.ensureVisible(find.byTooltip('Нууц үг харуулах'));
     await tester.tap(find.byTooltip('Нууц үг харуулах'));
     await tester.pump();
@@ -122,15 +161,13 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(const SanaaApp());
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Бүртгүүлэх'));
-    await tester.tap(find.text('Бүртгүүлэх'));
+    await tester.ensureVisible(find.text('Эхлэх'));
+    await tester.tap(find.text('Эхлэх'));
     await tester.pumpAndSettle();
     tester.view.viewInsets = const FakeViewPadding(bottom: 260);
     addTearDown(tester.view.resetViewInsets);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(
-      find.widgetWithText(FilledButton, 'Бүртгэл үүсгэх'),
-    );
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Бүртгүүлэх'));
     expect(tester.takeException(), isNull);
   });
 }

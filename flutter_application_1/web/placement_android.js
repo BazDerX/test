@@ -3,6 +3,10 @@ async function startPlacement() {
     const { create } = await import('./placement_renderer.js');
     const scene = await create(document.querySelector('canvas'));
     window.sanaaAndroid = {
+      async load(path) {
+        try { PhotoPlacement.loaded(await scene.load(path)); }
+        catch (error) { PhotoPlacement.loadFailed(String(error)); }
+      },
       draw: (placements, width, height) => scene.draw(placements, width, height),
       pick: (x, y) => scene.pick(x, y),
       async preview() {
@@ -20,7 +24,7 @@ async function startPlacement() {
       }
     };
     window.addEventListener('pagehide', () => scene.dispose(), { once: true });
-    PhotoPlacement.ready(scene.dimensions());
+    PhotoPlacement.ready();
   } catch (error) {
     PhotoPlacement.failed(String(error));
   }
