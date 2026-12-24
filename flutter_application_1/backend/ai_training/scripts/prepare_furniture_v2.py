@@ -86,8 +86,6 @@ def main():
     destination = ROOT / "datasets" / "furniture_ready"
     if destination.exists():
         raise SystemExit(f"Output already exists: {destination}")
-    # Reserve every original holdout image before considering earlier-priority
-    # splits, even if that holdout image will not enter the small subset.
     seen_pixels, seen_names = {}, {}
     prepared, audit = {}, {}
     rng = random.Random(42)

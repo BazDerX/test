@@ -7,6 +7,7 @@ import 'package:flutter_application_1/models/catalog_model_3d.dart';
 import 'package:flutter_application_1/data/furniture_catalog.dart';
 import 'package:model_viewer_plus/src/html_builder.dart';
 import 'package:flutter_application_1/screens/furnish_options.dart';
+import 'package:flutter_application_1/screens/furniture_details_screen.dart';
 import 'package:flutter_application_1/screens/furniture_listing_screen.dart';
 import 'package:flutter_application_1/screens/furniture_model_viewer_screen.dart';
 import 'package:flutter_application_1/services/furniture_store.dart';
@@ -107,6 +108,80 @@ void main() {
     );
     expect(viewer.modelPath, 'assets/models/woo_lake_s_160.glb');
   }, variant: const TargetPlatformVariant({TargetPlatform.linux}));
+  testWidgets(
+    'Details sends exactly one AR launch for each available product',
+    (tester) async {
+      const channel = MethodChannel('sanaa/furniture_ar');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final ids = furnitureCatalog
+          .where((p) => p.modelAvailable)
+          .map((p) => p.id);
+      for (final item in furnitureCatalog) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: FurnitureDetailsScreen(key: ValueKey(item.id), product: item),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final button = find.text('AR-аар турших');
+        if (!item.modelAvailable) {
+          expect(button, findsNothing);
+          expect(find.text('3D загваргүй'), findsOneWidget);
+          continue;
+        }
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(calls.single.method, 'open', reason: item.name);
+        final args = calls.removeLast().arguments as Map;
+        expect(args['initialProductId'], item.id);
+        final models = (args['models'] as List).cast<Map>();
+        expect(models.map((m) => m['productId']), unorderedEquals(ids));
+        final selected = models.singleWhere((m) => m['productId'] == item.id);
+        expect(selected['assetPath'], item.model3DPath);
+        expect(selected['category'], item.category);
+        expect(selected['thumbnailPath'], item.imagePaths.first);
+        expect(
+          selected['widthM'],
+          item.widthCm > 0 ? item.widthCm / 100 : null,
+        );
+        expect(
+          selected['heightM'],
+          item.heightCm > 0 ? item.heightCm / 100 : null,
+        );
+        expect(
+          selected['depthM'],
+          item.depthCm > 0 ? item.depthCm / 100 : null,
+        );
+        expect(find.byType(FurnitureDetailsScreen), findsOneWidget);
+        expect(find.byType(FurnitureModelViewerScreen), findsNothing);
+      }
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
+  );
+
+  testWidgets('Details explains unsupported AR without leaving the product', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FurnitureDetailsScreen(product: furnitureCatalog.first),
+      ),
+    );
+    final button = find.text('AR-аар турших');
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pump();
+    expect(find.textContaining('ARCore дэмждэг Android'), findsOneWidget);
+    expect(find.byType(FurnitureDetailsScreen), findsOneWidget);
+  }, variant: const TargetPlatformVariant({TargetPlatform.linux}));
+
   testWidgets('Main AR action sends the available models to native AR', (
     tester,
   ) async {
@@ -127,6 +202,7 @@ void main() {
     await tester.tap(find.text('AR'));
     await tester.pumpAndSettle();
     expect(received?.method, 'open');
+    expect(received!.arguments as Map, isNot(contains('initialProductId')));
     final models = (received!.arguments as Map)['models'] as List;
     expect(
       models,

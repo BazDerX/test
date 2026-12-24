@@ -118,7 +118,22 @@ class FurnitureArActivity : ComponentActivity() {
                 catalog.filter { validFurnitureModel(this@FurnitureArActivity, it) }
             }
             Log.i("SanaaAR", "AR catalog validated: " + models.size + "/" + catalog.size)
-            picker.bind(models)
+            val initialId = intent.getStringExtra("initial_product_id")
+            if (initialId == null) {
+                picker.bind(models)
+                return@launch
+            }
+            val initial = models.singleOrNull { it.id == initialId }
+            if (initial == null) {
+                android.widget.Toast.makeText(this@FurnitureArActivity,
+                    "Энэ тавилгын AR загварыг ачаалах боломжгүй байна.", android.widget.Toast.LENGTH_LONG).show()
+                finish()
+                return@launch
+            }
+            // Keep the selected card visible even when it was last in the catalog.
+            picker.bind(listOf(initial) + models.filterNot { it.id == initialId })
+            picker.mark(initialId)
+            queueProduct(initial)
         }
     }
 
@@ -462,6 +477,13 @@ class FurnitureArActivity : ComponentActivity() {
         detail.text = listOfNotNull(item?.name, placementText, size).joinToString(" · ")
     }
 
+    private fun queueProduct(product: ArFurniture) {
+        // The editor consumes its pending model on a tracking frame.
+        val editor = placement
+        if (editor != null) editor.add(product)
+        else pendingProduct = product
+    }
+
     private fun createLayout() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val root = FrameLayout(this).apply { setBackgroundColor(FurnitureArPicker.GREEN) }
@@ -535,11 +557,7 @@ class FurnitureArActivity : ComponentActivity() {
             gravity = Gravity.CENTER_HORIZONTAL
             bottomMargin = dp(7)
         })
-        picker = FurnitureArPicker(this, lifecycleScope) { product ->
-            val editor = placement
-            if (editor != null) editor.add(product)
-            else pendingProduct = product
-        }
+        picker = FurnitureArPicker(this, lifecycleScope, ::queueProduct)
         bottom.addView(picker, LinearLayout.LayoutParams(-1, -2))
         controls.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         ViewCompat.setOnApplyWindowInsetsListener(controls) { _, insets ->

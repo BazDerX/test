@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../theme/app_theme.dart';
 import '../services/auth_service.dart';
-import '../widgets/custom_text_field.dart';
-import '../widgets/primary_button.dart';
+import '../widgets/auth_layout.dart';
 
 /// Inject a real authentication request when a backend is available.
 typedef LoginRequest = Future<void> Function(
@@ -76,121 +74,72 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Нэвтрэх'),
-      leading: IconButton(
-        tooltip: 'Буцах',
-        icon: const Icon(Icons.arrow_back, size: 20),
-        onPressed: () => Navigator.pop(context),
-      ),
-    ),
-    body: SafeArea(
-      top: false,
-      child: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: SingleChildScrollView(
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
-            child: AutofillGroup(
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(16),
-                      child: AspectRatio(
-                        aspectRatio: 342 / 191,
-                        child: Image.asset(
-                          'assets/images/living_room.png',
-                          fit: BoxFit.cover,
-                          alignment: const Alignment(0, 0.15),
-                          excludeFromSemantics: true,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 22),
-                    const Text(
-                      'Тавтай морил.',
-                      style: TextStyle(
-                        fontSize: 28,
-                        fontWeight: FontWeight.w500,
-                        height: 1.4,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Таны хадгалсан санаанууд хүлээж байна.',
-                      style: TextStyle(fontSize: 14, color: AppTheme.muted),
-                    ),
-                    const SizedBox(height: 20),
-                    CustomTextField(
-                      label: 'Имэйл эсвэл утасны дугаар',
-                      controller: _identifier,
-                      hint: 'nomin@example.mn',
-                      validator: _validateIdentifier,
-                      keyboardType: TextInputType.emailAddress,
-                      autofillHints: const [AutofillHints.username],
-                    ),
-                    const SizedBox(height: 18),
-                    CustomTextField(
-                      label: 'Нууц үг',
-                      controller: _password,
-                      hint: '••••••••••',
-                      obscureText: _hidden,
-                      autofillHints: const [AutofillHints.password],
-                      textInputAction: TextInputAction.done,
-                      validator: (value) => value == null || value.isEmpty
-                          ? 'Нууц үгээ оруулна уу.'
-                          : null,
-                      onSubmitted: (_) => _submit(),
-                      suffixIcon: IconButton(
-                        tooltip: _hidden ? 'Нууц үг харуулах' : 'Нууц үг нуух',
-                        onPressed: () => setState(() => _hidden = !_hidden),
-                        icon: Icon(
-                          _hidden
-                              ? Icons.visibility_off_outlined
-                              : Icons.visibility_outlined,
-                          size: 19,
-                          color: AppTheme.muted,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton(
-                        style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                        onPressed: () =>
-                            Navigator.pushNamed(context, '/forgot-password'),
-                        child: const Text('Нууц үгээ мартсан уу?'),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    PrimaryButton(
-                      label: 'Нэвтрэх',
-                      loading: _loading,
-                      onPressed: _submit,
-                    ),
-                    const SizedBox(height: 10),
-                    Center(
-                      child: TextButton(
-                        onPressed: () => Navigator.pushReplacementNamed(
-                          context,
-                          '/register',
-                        ),
-                        child: const Text('Шинэ хэрэглэгч үү? Бүртгүүлэх'),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+  Widget build(BuildContext context) => AutofillGroup(
+    child: Form(
+      key: _formKey,
+      child: AuthLayout(
+        onBack: () => Navigator.pop(context),
+        photo: ClipRRect(
+          borderRadius: BorderRadius.circular(28),
+          child: AspectRatio(
+            aspectRatio: 353 / 240,
+            child: Image.asset(
+              'assets/images/login_interior.png',
+              fit: BoxFit.cover,
+              excludeFromSemantics: true,
             ),
           ),
         ),
+        title: 'Тавтай морил',
+        subtitle: 'Үргэлжлүүлэхийн тулд нэвтэрнэ үү.',
+        fields: [
+          AuthField(
+            label: 'Имэйл',
+            controller: _identifier,
+            hint: 'name@example.com',
+            validator: _validateIdentifier,
+            keyboardType: TextInputType.emailAddress,
+            autofillHints: const [AutofillHints.username],
+          ),
+          const SizedBox(height: 12),
+          AuthField(
+            label: 'Нууц үг',
+            controller: _password,
+            hint: '••••••••',
+            obscureText: _hidden,
+            autofillHints: const [AutofillHints.password],
+            textInputAction: TextInputAction.done,
+            validator: (value) =>
+                value == null || value.isEmpty ? 'Нууц үгээ оруулна уу.' : null,
+            onSubmitted: (_) => _submit(),
+            suffixIcon: IconButton(
+              tooltip: _hidden ? 'Нууц үг харуулах' : 'Нууц үг нуух',
+              onPressed: () => setState(() => _hidden = !_hidden),
+              icon: Icon(
+                _hidden
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                size: 19,
+                color: authMuted,
+              ),
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              style: TextButton.styleFrom(padding: EdgeInsets.zero),
+              onPressed: () => Navigator.pushNamed(context, '/forgot-password'),
+              child: const Text('Нууц үгээ мартсан уу?'),
+            ),
+          ),
+        ],
+        submit: AuthButton(
+          label: 'Нэвтрэх',
+          loading: _loading,
+          onPressed: _submit,
+        ),
+        switchLabel: 'Шинэ хэрэглэгч үү?  Бүртгүүлэх',
+        onSwitch: () => Navigator.pushReplacementNamed(context, '/register'),
       ),
     ),
   );

@@ -1,0 +1,23 @@
+{
+  "original_prompt": "Modern living room with a dark green velvet sofa and white marble coffee table.",
+  "structured_prompt": "Modern living room with a dark green velvet sofa and white marble coffee table. Interior photograph, realistic materials, natural daylight, sharp focus, detailed textures, architectural photography",
+  "negative_prompt": "blurry, low resolution, illustration, cartoon, distorted furniture, warped walls, floating objects, duplicate objects, text, watermark",
+  "base_model": "stable-diffusion-v1-5/stable-diffusion-v1-5",
+  "controlnet": "lllyasviel/control_v11p_sd15_canny",
+  "scheduler": "DPMSolverMultistepScheduler",
+  "pipeline": "StableDiffusionControlNetImg2ImgPipeline",
+  "dtype": "torch.float16",
+  "seed": 42,
+  "steps": 25,
+  "strength": 0.72,
+  "guidance_scale": 6.5,
+  "controlnet_conditioning_scale": 0.75,
+  "control_guidance_end": 0.8,
+  "inference_size": [
+    608,
+    424
+  ],
+  "duration_s": 124.22734950000086,
+  "peak_allocated_mib": 2693.89599609375,
+  "peak_reserved_mib": 2858.0
+}

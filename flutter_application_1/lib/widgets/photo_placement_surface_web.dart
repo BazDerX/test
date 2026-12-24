@@ -9,7 +9,7 @@ import 'photo_placement_scene.dart';
 external JSPromise<_WebScene> _createScene(JSObject canvas);
 
 extension type _WebScene(JSObject _) implements JSObject {
-  external JSString dimensions();
+  external JSPromise<JSString> load(JSString assetPath);
   external void draw(JSString placements, int width, int height);
   external JSString? pick(double x, double y);
   external JSPromise<JSUint8Array> preview(JSUint8Array photo);
@@ -19,6 +19,10 @@ extension type _WebScene(JSObject _) implements JSObject {
 class _WebPlacementScene implements PhotoPlacementScene {
   _WebPlacementScene(this.scene);
   final _WebScene scene;
+
+  @override
+  Future<String> load(String assetPath) async =>
+      (await scene.load(assetPath.toJS).toDart).toDart;
 
   @override
   void draw(String placements, int width, int height) =>
@@ -43,7 +47,7 @@ class PhotoPlacementSurface extends StatefulWidget {
     required this.onError,
   });
   final Uint8List photo;
-  final void Function(PhotoPlacementScene, String) onReady;
+  final void Function(PhotoPlacementScene) onReady;
   final void Function(Object) onError;
 
   @override
@@ -58,7 +62,7 @@ class _PhotoPlacementSurfaceState extends State<PhotoPlacementSurface> {
         scene.dispose();
         return;
       }
-      widget.onReady(_WebPlacementScene(scene), scene.dimensions().toDart);
+      widget.onReady(_WebPlacementScene(scene));
     } catch (error) {
       if (mounted) widget.onError(error);
     }

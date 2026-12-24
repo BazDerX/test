@@ -55,10 +55,17 @@ internal class FurnitureArPicker(
         setPadding(dp(14), 0, dp(14), 0)
         background = rounded(Color.WHITE, 14)
     }
-    private val expand = label("Каталог  ⌃", GREEN, 14f).apply {
+    private val chevron = ImageView(context).apply {
+        setImageResource(R.drawable.ic_catalog_chevron)
+        setColorFilter(GREEN)
+    }
+    private val expand = LinearLayout(context).apply {
+        orientation = HORIZONTAL
         gravity = Gravity.CENTER
-        isClickable = true
         isFocusable = true
+        contentDescription = "Каталог дэлгэх"
+        addView(label("Каталог", GREEN, 15f))
+        addView(chevron, LayoutParams(dp(20), dp(20)).apply { marginStart = dp(6) })
         setOnClickListener { setExpanded(!expanded) }
     }
     private val cache = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
@@ -82,7 +89,7 @@ internal class FurnitureArPicker(
         }
         isClickable = true
         isFocusableInTouchMode = true
-        addView(expand, LayoutParams(-1, dp(38)))
+        addView(expand, LayoutParams(-1, dp(48)))
         addView(search, LayoutParams(-1, dp(44)).apply { bottomMargin = dp(6) })
         addView(HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
@@ -104,7 +111,7 @@ internal class FurnitureArPicker(
     fun resize(height: Int) {
         availableHeight = height
         val target = if (expanded) (height * 0.62f).roundToInt().coerceAtLeast(dp(200)) else -2
-        val rowHeight = (height * 0.24f).roundToInt().minus(dp(84)).coerceIn(dp(76), dp(102))
+        val rowHeight = (height * 0.24f).roundToInt().minus(dp(94)).coerceIn(dp(76), dp(102))
         if (!expanded && height > 0 && carousel.layoutParams.height != rowHeight) {
             carousel.layoutParams = carousel.layoutParams.apply { this.height = rowHeight }
             collapsedImageHeight = (rowHeight / resources.displayMetrics.density).roundToInt() - 42
@@ -138,7 +145,8 @@ internal class FurnitureArPicker(
 
     private fun setExpanded(value: Boolean) {
         expanded = value
-        expand.text = if (value) "Каталог  ⌄" else "Каталог  ⌃"
+        expand.contentDescription = if (value) "Каталог хураах" else "Каталог дэлгэх"
+        chevron.animate().rotation(if (value) 180f else 0f).setDuration(180).start()
         search.visibility = if (value) VISIBLE else GONE
         grid.visibility = if (value) VISIBLE else GONE
         carousel.visibility = if (value) GONE else VISIBLE

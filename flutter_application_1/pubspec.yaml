@@ -33,6 +33,7 @@ dependencies:
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
+  vector_math: ^2.4.4
   cupertino_icons: ^1.0.8
   camera: ^0.12.2
   image_picker: ^1.2.4
@@ -106,4 +107,3 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
-

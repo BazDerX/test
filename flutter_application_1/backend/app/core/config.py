@@ -22,8 +22,11 @@ class Settings(BaseSettings):
     base_model: str = 'stable-diffusion-v1-5/stable-diffusion-v1-5'
     controlnet_model: str = 'lllyasviel/control_v11p_sd15_canny'
     hf_home: Path | None = Field(None, validation_alias='HF_HOME')
-    generation_image_side: int = Field(448, ge=64)
-    generation_inference_steps: int = Field(20, ge=2)
+    generation_image_side: int = Field(608, ge=256, le=1024)
+    generation_inference_steps: int = Field(25, ge=25, le=40)
+    generation_strength: float = Field(.82, ge=.65, le=.85)
+    generation_guidance: float = Field(7.5, ge=6.5, le=8.5)
+    generation_control_scale: float = Field(.70, ge=.4, le=.8)
     inpaint_model: str = 'models/sdxl-inpainting'
     removal_backend: Literal['sdxl', 'lama'] = 'lama'
     lama_checkpoint: Path = Path('models/big-lama.pt')

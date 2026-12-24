@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import '../models/furniture.dart';
 import '../screens/furniture_model_viewer_screen.dart';
 
-/// Single integration point for a future native 3D viewer / AR placement adapter.
+import 'furniture_ar_service.dart';
+
 abstract interface class FurniturePreviewService {
   Future<void> showModel(BuildContext context, Furniture product);
   Future<void> placeInRoom(BuildContext context, Furniture product);
@@ -35,7 +36,7 @@ class UnavailableFurniturePreview implements FurniturePreviewService {
   );
 }
 
-/// Opens a product's configured GLB in the shared 3D / Android AR viewer.
+/// Keeps the 3D viewer separate from native room placement.
 class ModelViewerFurniturePreview implements FurniturePreviewService {
   const ModelViewerFurniturePreview();
 
@@ -63,7 +64,5 @@ class ModelViewerFurniturePreview implements FurniturePreviewService {
 
   @override
   Future<void> placeInRoom(BuildContext context, Furniture product) =>
-      product.modelAvailable
-      ? _open(context, product)
-      : const UnavailableFurniturePreview().placeInRoom(context, product);
+      FurnitureArService.open(context, initialProduct: product);
 }

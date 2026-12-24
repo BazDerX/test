@@ -94,8 +94,283 @@ class RemovalApi extends AiApiService {
   }
 }
 
+class SelectionApi extends RemovalApi {
+  SelectionApi(super.output);
+  final boxes = <List<double>>[];
+  final submitted = <List<String>>[];
+  final uploadGate = Completer<void>();
+  int uploads = 0;
+  bool failUpload = false;
+
+  @override
+  Future<Map<String, dynamic>> health() async => {
+    'capabilities': {'segmentation': true, 'removal': true, 'detection': true},
+  };
+
+  @override
+  Future<List<({String category, double confidence, List<double> box})>>
+  detectFurniture(RoomDesignProject draft) async => [
+    (category: 'chair', confidence: .9, box: <double>[10, 20, 80, 110]),
+  ];
+
+  @override
+  Future<SelectedObjectMask> segment(
+    RoomDesignProject draft, {
+    List<double>? point,
+    List<double>? box,
+  }) async {
+    boxes.add(box!);
+    return SelectedObjectMask(
+      id: 'box-${boxes.length}',
+      overlay: output.bytes,
+      manual: false,
+    );
+  }
+
+  @override
+  Future<Uint8List> previewRemovalMask(RoomDesignProject draft) async =>
+      output.bytes;
+
+  @override
+  Future<SelectedObjectMask> uploadMask(
+    RoomDesignProject draft,
+    Uint8List png,
+  ) async {
+    uploads++;
+    await uploadGate.future;
+    if (failUpload) throw const AiApiException('Сонголтыг илгээж чадсангүй.');
+    return SelectedObjectMask(
+      id: 'brush-$uploads',
+      overlay: output.bytes,
+      manual: true,
+    );
+  }
+
+  @override
+  Future<void> removeFurniture(RoomDesignProject draft) async {
+    submitted.add(draft.masks.map((m) => m.id).toList());
+    await super.removeFurniture(draft);
+  }
+}
+
+Future<void> tapControl(WidgetTester tester, String text) async {
+  final control = find.text(text);
+  await tester.ensureVisible(control);
+  await tester.tap(control);
+  await tester.pump();
+}
+
+Future<void> waitForSelection(
+  WidgetTester tester,
+  bool Function() ready,
+) async {
+  for (var i = 0; i < 100 && !ready(); i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+  expect(ready(), isTrue);
+}
+
+Future<(SelectionApi, RoomDesignProject)> openSelection(
+  WidgetTester tester,
+) async {
+  final room = RoomImage(
+    path: 'test.png',
+    bytes: File('assets/images/room_input.png').readAsBytesSync(),
+  );
+  final draft = RoomDesignProject(sourceImage: room)
+    ..width = 340
+    ..height = 216;
+  final api = SelectionApi(room);
+  addTearDown(api.close);
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: AppTheme.light,
+      home: FurnitureRemovalScreen(draft: draft, api: api),
+    ),
+  );
+  await tapControl(tester, 'Арилгах тавилга сонгох');
+  await tester.pumpAndSettle();
+  return (api, draft);
+}
+
+Future<void> paintSelection(WidgetTester tester) async {
+  final editor = find.byType(ObjectMaskEditor);
+  await tester.ensureVisible(editor);
+  await tester.drag(editor, const Offset(52, 30));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  testWidgets(
+    'Detection, rectangle and added brush selections work together on a narrow phone',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 750);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final (api, draft) = await openSelection(tester);
+      api.uploadGate.complete();
+      expect(find.byType(Slider), findsNothing);
+      expect(find.text('Арилгах тавилга дээр дарна уу.'), findsOneWidget);
+      final tools = ['Дарж сонгох', 'Хүрээлэх', 'Будах', 'Баллуур'];
+      final centers = tools
+          .map((t) => tester.getCenter(find.text(t)).dy)
+          .toList();
+      for (final y in centers) {
+        expect(y, closeTo(centers.first, 3));
+      }
+      await tapControl(tester, 'Тавилга санал болгох');
+      await tester.pumpAndSettle();
+      await tapControl(tester, 'Сандал 1');
+      await tester.pumpAndSettle();
+      expect(api.boxes.single, [10, 20, 80, 110]);
+      await tapControl(tester, 'Хүрээлэх');
+      await paintSelection(tester);
+      expect(api.boxes, hasLength(2));
+      expect(find.text('Сонголт 2'), findsOneWidget);
+      expect(find.text('16 px'), findsNothing);
+      await tapControl(tester, 'Нэмэлт тохиргоо');
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '16 px'))
+            .selected,
+        isTrue,
+      );
+      await tapControl(tester, '8 px');
+      expect(draft.removalMargin, 8);
+      await tapControl(tester, 'Будах');
+      await paintSelection(tester);
+      await tapControl(tester, 'Сонголт нэмэх');
+      await waitForSelection(tester, () => draft.masks.length == 3);
+      await tester.pumpAndSettle();
+      await paintSelection(tester);
+      await tapControl(tester, 'Сонгосон тавилгыг арилгах · 4');
+      await waitForSelection(tester, () => api.submitted.isNotEmpty);
+      expect(api.submitted.single, ['box-1', 'box-2', 'brush-1', 'brush-2']);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Direct brush removal awaits upload, blocks repeats and retries without duplicate masks',
+    (tester) async {
+      final (api, draft) = await openSelection(tester);
+      await tapControl(tester, 'Будах');
+      expect(find.text('Бийрийн хэмжээ'), findsOneWidget);
+      await paintSelection(tester);
+      await tapControl(tester, 'Баллуур');
+      expect(find.byType(Slider), findsOneWidget);
+      await paintSelection(tester);
+      final editor = tester
+          .widget<ObjectMaskEditor>(find.byType(ObjectMaskEditor))
+          .controller;
+      expect(editor.strokes.last.erase, isTrue);
+      await tapControl(tester, 'Буцаах');
+      expect(editor.strokes.single.erase, isFalse);
+      await tapControl(tester, 'Цэвэрлэх');
+      expect(editor.strokes, isEmpty);
+      await tapControl(tester, 'Будах');
+      await paintSelection(tester);
+      const button = 'Сонгосон тавилгыг арилгах · 1';
+      final target = find.text(button);
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.tap(target);
+      await waitForSelection(tester, () => api.uploads == 1);
+      expect(api.submitted, isEmpty);
+      api.uploadGate.complete();
+      await waitForSelection(tester, () => api.submitted.isNotEmpty);
+      await tester.pumpAndSettle();
+      expect(api.submitted.single, ['brush-1']);
+      expect(draft.removalMargin, 16);
+      expect(editor.strokes, isEmpty);
+      await tapControl(tester, button);
+      expect(api.uploads, 1);
+      expect(api.submitted.last, ['brush-1']);
+      api.finishRemoval.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(RoomRemovalResultScreen), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'A failed manual upload keeps paint for retry and never submits removal',
+    (tester) async {
+      final (api, draft) = await openSelection(tester);
+      api.failUpload = true;
+      api.uploadGate.complete();
+      await tapControl(tester, 'Будах');
+      await paintSelection(tester);
+      await tapControl(tester, 'Сонгосон тавилгыг арилгах · 1');
+      await waitForSelection(
+        tester,
+        () => find.text('Сонголтыг илгээж чадсангүй.').evaluate().isNotEmpty,
+      );
+      expect(api.submitted, isEmpty);
+      expect(draft.masks, isEmpty);
+      expect(
+        tester
+            .widget<ObjectMaskEditor>(find.byType(ObjectMaskEditor))
+            .controller
+            .strokes,
+        isNotEmpty,
+      );
+    },
+  );
+
+  testWidgets('Fully erased paint cannot be uploaded or removed', (
+    tester,
+  ) async {
+    final (api, draft) = await openSelection(tester);
+    api.uploadGate.complete();
+    await tapControl(tester, 'Будах');
+    await paintSelection(tester);
+    await tapControl(tester, 'Баллуур');
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    slider.onChanged!(slider.max);
+    await tester.pump();
+    await paintSelection(tester);
+    await tapControl(tester, 'Сонгосон тавилгыг арилгах · 1');
+    await waitForSelection(
+      tester,
+      () => find.text('Арилгах хэсгээ будаж сонгоно уу.').evaluate().isNotEmpty,
+    );
+    expect(api.uploads, 0);
+    expect(api.submitted, isEmpty);
+    expect(draft.masks, isEmpty);
+  });
+
+  testWidgets(
+    'Review includes pending paint and edited preview is not expanded twice',
+    (tester) async {
+      final (api, draft) = await openSelection(tester);
+      api.uploadGate.complete();
+      await tapControl(tester, 'Будах');
+      await paintSelection(tester);
+      await tapControl(tester, 'Нэмэлт тохиргоо');
+      await tester.pumpAndSettle();
+      await tapControl(tester, 'Сонголтоо шалгах');
+      final editor = tester
+          .widget<ObjectMaskEditor>(find.byType(ObjectMaskEditor))
+          .controller;
+      await waitForSelection(tester, () => editor.baseMask != null);
+      await tester.pumpAndSettle();
+      expect(draft.masks.single.id, 'brush-1');
+      expect(draft.removalMargin, 16);
+      await tapControl(tester, 'Баллуур');
+      await paintSelection(tester);
+      await tapControl(tester, 'Сонгосон тавилгыг арилгах · 1');
+      await waitForSelection(tester, () => api.submitted.isNotEmpty);
+      expect(api.submitted.single, ['brush-2']);
+      expect(draft.removalMargin, 0);
+    },
+  );
+
   testWidgets('Tap, preview, confirm, retry and save the removal result', (
     tester,
   ) async {
@@ -127,16 +402,16 @@ void main() {
     expect(api.prompt![1], closeTo(108, .1));
     expect(draft.masks.single.id, 'mask');
     expect(api.removals, 0);
-    final confirm = find.textContaining('Сонгосон тавилгыг батлаад');
+    final confirm = find.text('Сонгосон тавилгыг арилгах · 1');
     await tester.ensureVisible(confirm);
     await tester.tap(confirm);
     await tester.pumpAndSettle();
     expect(find.text('Алдаа гарлаа'), findsOneWidget);
-    final retry = find.text('Дахин оролдох');
+    final retry = confirm;
     await tester.ensureVisible(retry);
     await tester.tap(retry);
     await tester.pump();
-    expect(find.text('AI сонгосон тавилгыг арилгаж байна…'), findsOneWidget);
+    expect(find.text('Сонгосон тавилгыг арилгаж байна…'), findsOneWidget);
     expect(find.byType(RoomRemovalResultScreen), findsNothing);
     api.finishRemoval.complete();
     await tester.pumpAndSettle();

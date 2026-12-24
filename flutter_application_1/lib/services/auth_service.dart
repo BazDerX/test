@@ -8,6 +8,15 @@ class AuthService extends ChangeNotifier {
   String displayName = 'Хэрэглэгч';
   String email = '', phone = '';
   String? _identifier;
+
+  void logout() {
+    _identifier = null;
+    displayName = 'Хэрэглэгч';
+    email = '';
+    phone = '';
+    notifyListeners();
+  }
+
   Future<void> register(String name, String identifier, String password) async {
     await Future<void>.delayed(const Duration(milliseconds: 650));
     displayName = name.trim();

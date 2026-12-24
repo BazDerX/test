@@ -1,0 +1,38 @@
+{
+  "base_model": "stable-diffusion-v1-5/stable-diffusion-v1-5",
+  "controlnet": "lllyasviel/control_v11p_sd15_canny",
+  "pipeline": "StableDiffusionControlNetImg2ImgPipeline",
+  "scheduler": "DPMSolverMultistepScheduler",
+  "device": "cuda",
+  "dtype": "torch.float32",
+  "seed": 42,
+  "steps": 30,
+  "strength": 0.85,
+  "controlnet_conditioning_scale": 0.45,
+  "control_guidance_end": 0.8,
+  "guidance_scale": 8.0,
+  "inference_size": [
+    608,
+    424
+  ],
+  "input_size": [
+    1167,
+    807
+  ],
+  "original_prompt": "Modern living room with a dark green velvet sofa and white marble coffee table.",
+  "structured_prompt": "sofa upholstered in dark green velvet, Modern living room with a dark green velvet sofa and white marble coffee table. Interior photograph, realistic materials, natural daylight, sharp focus, detailed textures, architectural photography",
+  "negative_prompt": "blurry, low resolution, illustration, cartoon, distorted furniture, warped walls, floating objects, duplicate objects, text, watermark",
+  "architecture_guaranteed": false,
+  "catalog_prices_verified": false,
+  "prompt_tokens": 40,
+  "clip_chunks": 1,
+  "denoising_steps": 25,
+  "duration_s": 82.924,
+  "including_load_s": 94.538,
+  "peak_allocated_mib": 1863.8,
+  "peak_reserved_mib": 1916.0,
+  "input": "input.png",
+  "control": "final_control.png",
+  "source": "final_source.png",
+  "output": "final_1.png"
+}

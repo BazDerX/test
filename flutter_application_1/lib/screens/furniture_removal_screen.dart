@@ -25,6 +25,8 @@ class FurnitureRemovalScreen extends StatefulWidget {
 class _FurnitureRemovalScreenState extends State<FurnitureRemovalScreen> {
   AiApiService get _api => widget.api ?? AiApiService.instance;
   final _editor = ObjectMaskEditorController();
+  // Only stroke additions, undo and clear change the available actions.
+  final _strokeCount = ValueNotifier<int>(0);
   MaskTool _tool = MaskTool.brush;
   String? _editingMaskId;
   bool _editingExpanded = false;
@@ -47,6 +49,7 @@ class _FurnitureRemovalScreenState extends State<FurnitureRemovalScreen> {
   @override
   void initState() {
     super.initState();
+    _editor.addListener(() => _strokeCount.value = _editor.strokes.length);
     if (!_draft.cleaned && _draft.masks.isNotEmpty) _initialize();
   }
 
@@ -66,6 +69,7 @@ class _FurnitureRemovalScreenState extends State<FurnitureRemovalScreen> {
   @override
   void dispose() {
     _editor.dispose();
+    _strokeCount.dispose();
     super.dispose();
   }
 
@@ -95,9 +99,7 @@ class _FurnitureRemovalScreenState extends State<FurnitureRemovalScreen> {
       _detection = capabilities?['detection'] == true;
       _removalAvailable = capabilities?['removal'] == true;
       if (_segmentation) _tool = MaskTool.point;
-      _status = _segmentation
-          ? 'Объект дээр дарж эсвэл хүрээлж сонгоно уу.'
-          : 'SAM 2 боломжгүй · Гараар маск зурах горим.';
+      _status = null;
       await _persist();
     } catch (error) {
       _status = error is AiApiException
@@ -156,7 +158,7 @@ class _FurnitureRemovalScreenState extends State<FurnitureRemovalScreen> {
         box: box == null ? null : [box.left, box.top, box.right, box.bottom],
       );
       if (!mounted) return;
-      setState(() => _draft.masks.add(mask));
+      setState(() => _addSelection(mask));
       _editor.box = null;
       _editor.changed();
       await _persist();
@@ -167,32 +169,66 @@ class _FurnitureRemovalScreenState extends State<FurnitureRemovalScreen> {
     }
   }
 
+  void _addSelection(SelectedObjectMask selection) {
+    if (!_draft.masks.any((item) => item.id == selection.id)) {
+      _draft.masks.add(selection);
+    }
+  }
+
+  bool get _hasPaint => _editor.strokes.any((stroke) => !stroke.erase);
+
+  // A stroke list can still be empty of selected pixels after erasing.
+  // Match the upload service's binary threshold on the rendered grayscale image.
+  Future<bool> _hasSelectedPixels(ui.Image mask) async {
+    final pixels = await mask.toByteData(format: ui.ImageByteFormat.rawRgba);
+    if (pixels == null) {
+      throw const AiApiException('Сонголтоо дахин шалгана уу.');
+    }
+    for (var i = 0; i < pixels.lengthInBytes; i += 4) {
+      if (pixels.getUint8(i) > 127) return true;
+    }
+    return false;
+  }
+
+  // The caller owns the busy state through both upload and submission.
+  Future<void> _commitManual({bool removing = false}) async {
+    if (removing && _editor.strokes.isEmpty) return;
+    if (!_editingExisting && !_hasPaint) return;
+    final mask = await _editor.renderMask();
+    try {
+      if (_editor.strokes.any((stroke) => stroke.erase) &&
+          !await _hasSelectedPixels(mask)) {
+        if (removing && !_editingExisting && _draft.masks.isNotEmpty) return;
+        throw const AiApiException('Арилгах хэсгээ будаж сонгоно уу.');
+      }
+      final data = await mask.toByteData(format: ui.ImageByteFormat.png);
+      if (!mounted) return;
+      final selection = await _api.uploadMask(
+        _draft,
+        data!.buffer.asUint8List(),
+      );
+      if (!mounted) return;
+      setState(() {
+        if (_editingExpanded) {
+          _draft.masks.clear();
+          _draft.removalMargin = 0;
+        } else if (_editingMaskId != null) {
+          _draft.masks.removeWhere((mask) => mask.id == _editingMaskId);
+        }
+        _addSelection(selection);
+        _clearMaskEdit();
+      });
+      await _persist();
+    } finally {
+      mask.dispose();
+    }
+  }
+
   Future<void> _acceptManual() async {
-    if (_busy || (_editor.strokes.isEmpty && _editor.baseMask == null)) return;
+    if (_busy) return;
     setState(() => _busy = true);
     try {
-      final mask = await _editor.renderMask();
-      try {
-        final data = await mask.toByteData(format: ui.ImageByteFormat.png);
-        final selection = await _api.uploadMask(
-          _draft,
-          data!.buffer.asUint8List(),
-        );
-        if (!mounted) return;
-        setState(() {
-          if (_editingExpanded) {
-            _draft.masks.clear();
-            _draft.removalMargin = 0;
-          } else if (_editingMaskId != null) {
-            _draft.masks.removeWhere((mask) => mask.id == _editingMaskId);
-          }
-          _draft.masks.add(selection);
-          _clearMaskEdit();
-        });
-        await _persist();
-      } finally {
-        mask.dispose();
-      }
+      await _commitManual();
     } catch (error) {
       _show(error);
     } finally {
@@ -201,20 +237,18 @@ class _FurnitureRemovalScreenState extends State<FurnitureRemovalScreen> {
   }
 
   Future<void> _remove() async {
-    if (_busy || _draft.cleaned) return;
-    if (_editor.strokes.isNotEmpty || _editor.baseMask != null) {
-      _show(const AiApiException('Гараар зурсан маскаа эхлээд батална уу.'));
-      return;
-    }
+    if (_busy || _draft.cleaned || !_ready || !_removalAvailable) return;
     setState(() {
       _busy = _removing = true;
       _removalError = null;
     });
     try {
+      await _commitManual(removing: true);
+      if (!mounted || _draft.masks.isEmpty) return;
       await _api.removeFurniture(_draft);
       await _persist();
       if (!mounted) return;
-      _editor.clear();
+      _clearMaskEdit();
       _detections.clear();
     } catch (error) {
       if (mounted) {
@@ -249,6 +283,10 @@ class _FurnitureRemovalScreenState extends State<FurnitureRemovalScreen> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
+      if (selection == null && _hasPaint) {
+        await _commitManual();
+        if (!mounted) return;
+      }
       final bytes = selection == null
           ? await _api.previewRemovalMask(_draft)
           : await _api.imageBytes(selection.id);
@@ -280,6 +318,161 @@ class _FurnitureRemovalScreenState extends State<FurnitureRemovalScreen> {
     _clearMaskEdit();
     unawaited(_persist());
     if (!_ready) unawaited(_initialize());
+  }
+
+  Widget _toolButton(MaskTool tool, IconData icon, String label) {
+    final active = _tool == tool;
+    final automatic = tool == MaskTool.point || tool == MaskTool.box;
+    final enabled =
+        _ready &&
+        !_busy &&
+        (!automatic || (_segmentation && !_editingExisting));
+    return Expanded(
+      flex: switch (tool) {
+        MaskTool.point => 14,
+        MaskTool.box => 11,
+        MaskTool.brush => 8,
+        MaskTool.erase => 10,
+      },
+      child: Semantics(
+        selected: active,
+        child: TextButton(
+          style: TextButton.styleFrom(
+            foregroundColor: active ? Colors.white : AppTheme.ink,
+            disabledForegroundColor: active ? Colors.white : AppTheme.muted,
+            backgroundColor: active ? AppTheme.green : Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 10),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(
+                color: active ? AppTheme.green : AppTheme.border,
+              ),
+            ),
+          ),
+          onPressed: enabled
+              ? () => setState(() {
+                  _tool = tool;
+                  _editor.box = null;
+                })
+              : null,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 21),
+              const SizedBox(height: 6),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(label, style: const TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _selectionActions() {
+    final paint = _hasPaint;
+    final pending = paint && !_editingExisting;
+    final count = _draft.masks.length + (pending ? 1 : 0);
+    final editing = _tool == MaskTool.brush || _tool == MaskTool.erase;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (editing || _editor.strokes.isNotEmpty)
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            children: [
+              TextButton(
+                onPressed: _busy || !_ready || (!paint && !_editingExisting)
+                    ? null
+                    : _acceptManual,
+                child: const Text('Сонголт нэмэх'),
+              ),
+              TextButton(
+                onPressed: _busy || _editor.strokes.isEmpty
+                    ? null
+                    : _editor.undo,
+                child: const Text('Буцаах'),
+              ),
+              TextButton(
+                onPressed:
+                    _busy || (!_editingExisting && _editor.strokes.isEmpty)
+                    ? null
+                    : () => setState(_clearMaskEdit),
+                child: Text(_editingExisting ? 'Засварыг болих' : 'Цэвэрлэх'),
+              ),
+            ],
+          ),
+        if (_draft.masks.isNotEmpty)
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final (index, mask) in _draft.masks.indexed)
+                InputChip(
+                  label: Text('Сонголт ${index + 1}'),
+                  onPressed: _busy || _editingExisting || pending
+                      ? null
+                      : () => _correct(mask),
+                  onDeleted: _busy || _editingExisting
+                      ? null
+                      : () {
+                          setState(() => _draft.masks.remove(mask));
+                          unawaited(_persist());
+                        },
+                ),
+            ],
+          ),
+        if (count > 0)
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: const Text(
+              'Нэмэлт тохиргоо',
+              style: TextStyle(fontSize: 14),
+            ),
+            shape: const Border(),
+            collapsedShape: const Border(),
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Сонголтын хүрээ'),
+              Wrap(
+                spacing: 6,
+                children: [
+                  for (final margin in [0, 8, 16, 24])
+                    ChoiceChip(
+                      label: Text('$margin px'),
+                      selected: _draft.removalMargin == margin,
+                      onSelected: _busy || _editingExisting
+                          ? null
+                          : (_) {
+                              setState(() => _draft.removalMargin = margin);
+                              unawaited(_persist());
+                            },
+                    ),
+                ],
+              ),
+              if (_editingExpanded)
+                const Text('Будаж нэмэх эсвэл баллуураар хасах боломжтой.')
+              else
+                TextButton.icon(
+                  icon: const Icon(Icons.visibility_outlined, size: 18),
+                  onPressed: _busy || _editingExisting
+                      ? null
+                      : () => _correct(null),
+                  label: const Text('Сонголтоо шалгах'),
+                ),
+            ],
+          ),
+        const SizedBox(height: 12),
+        PrimaryButton(
+          label: 'Сонгосон тавилгыг арилгах${count > 0 ? ' · $count' : ''}',
+          onPressed: _busy || !_ready || !_removalAvailable || count == 0
+              ? null
+              : _remove,
+          loading: _removing,
+        ),
+      ],
+    );
   }
 
   @override
@@ -328,11 +521,12 @@ class _FurnitureRemovalScreenState extends State<FurnitureRemovalScreen> {
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 10),
-          const Text(
-            'Том тавилгыг толгой, хүрээ, хөлтэй нь бүтнээр хүрээлж сонгоорой. '
-            'Шалны сүүдрийг шалгаад, хана, цонх болон бусад тавилгыг маскнаас хасаарай.',
-            style: TextStyle(fontSize: 12, color: AppTheme.muted),
-          ),
+          Text(switch (_tool) {
+            MaskTool.point => 'Арилгах тавилга дээр дарна уу.',
+            MaskTool.box => 'Арилгах тавилгаа хүрээлж сонгоно уу.',
+            MaskTool.brush => 'Арилгах хэсгээ будаж сонгоно уу.',
+            MaskTool.erase => 'Илүү будсан хэсгээ арилгана уу.',
+          }, style: const TextStyle(fontSize: 13, color: AppTheme.ink)),
           const SizedBox(height: 12),
           if (_draft.width > 0 && _draft.height > 0)
             ObjectMaskEditor(
@@ -352,6 +546,41 @@ class _FurnitureRemovalScreenState extends State<FurnitureRemovalScreen> {
               onBox: (box) => _select(box: box),
             ),
           const SizedBox(height: 8),
+          Row(
+            spacing: 6,
+            children: [
+              _toolButton(
+                MaskTool.point,
+                Icons.touch_app_outlined,
+                'Дарж сонгох',
+              ),
+              _toolButton(MaskTool.box, Icons.crop_free_rounded, 'Хүрээлэх'),
+              _toolButton(MaskTool.brush, Icons.brush_outlined, 'Будах'),
+              _toolButton(
+                MaskTool.erase,
+                Icons.cleaning_services_outlined,
+                'Баллуур',
+              ),
+            ],
+          ),
+          if (_tool == MaskTool.brush || _tool == MaskTool.erase)
+            Row(
+              children: [
+                const Flexible(child: Text('Бийрийн хэмжээ')),
+                Expanded(
+                  child: Slider(
+                    min: 6,
+                    max: 42,
+                    divisions: 18,
+                    value: _brushWidth,
+                    label: '${_brushWidth.round()}',
+                    onChanged: _busy
+                        ? null
+                        : (value) => setState(() => _brushWidth = value),
+                  ),
+                ),
+              ],
+            ),
           if (_status != null)
             Text(
               _status!,
@@ -365,9 +594,9 @@ class _FurnitureRemovalScreenState extends State<FurnitureRemovalScreen> {
                   const LinearProgressIndicator(),
                   Text(
                     _removing
-                        ? 'AI сонгосон тавилгыг арилгаж байна…'
+                        ? 'Сонгосон тавилгыг арилгаж байна…'
                         : !_ready
-                        ? 'Өрөөний зургийг серверт бэлдэж байна…'
+                        ? 'Өрөөний зургийг бэлдэж байна…'
                         : 'Сонгосон хэсгийг боловсруулж байна…',
                   ),
                 ],
@@ -379,20 +608,23 @@ class _FurnitureRemovalScreenState extends State<FurnitureRemovalScreen> {
               child: const Text('Холболтыг дахин шалгах'),
             ),
           if (_ready && !_removalAvailable && !_busy)
-            const Text('Тавилга арилгах үйлчилгээ сервер дээр идэвхгүй байна.'),
-          if (_ready && _segmentation && _detection)
+            const Text('Тавилга арилгах боломж одоогоор алга.'),
+          if (_ready && _segmentation && _detection && !_editingExisting)
             TextButton(
-              onPressed: _busy || _editingExisting ? null : _findFurniture,
+              onPressed: _busy ? null : _findFurniture,
               child: const Text('Тавилга санал болгох'),
             ),
-          if (_segmentation && _detection && _detections.isNotEmpty)
+          if (_segmentation &&
+              _detection &&
+              !_editingExisting &&
+              _detections.isNotEmpty)
             Wrap(
               spacing: 6,
               children: [
                 for (final (index, detection) in _detections.indexed)
                   ActionChip(
                     label: Text(
-                      '${_furnitureNames[detection.category] ?? detection.category} ${index + 1} · ${(100 * detection.confidence).round()}%',
+                      '${_furnitureNames[detection.category] ?? detection.category} ${index + 1}',
                     ),
                     onPressed: _busy || _editingExisting
                         ? null
@@ -410,141 +642,9 @@ class _FurnitureRemovalScreenState extends State<FurnitureRemovalScreen> {
                   ),
               ],
             ),
-          Wrap(
-            spacing: 6,
-            children: MaskTool.values
-                .map(
-                  (tool) => ChoiceChip(
-                    label: Text(switch (tool) {
-                      MaskTool.point => 'Объект',
-                      MaskTool.box => 'SAM хүрээ',
-                      MaskTool.brush => 'Гар маск',
-                      MaskTool.erase => 'Баллуур',
-                    }, style: const TextStyle(fontSize: 11)),
-                    selected: _tool == tool,
-                    onSelected:
-                        _busy ||
-                            ((!_segmentation || _editingExisting) &&
-                                (tool == MaskTool.point ||
-                                    tool == MaskTool.box))
-                        ? null
-                        : (_) => setState(() => _tool = tool),
-                  ),
-                )
-                .toList(),
-          ),
-          if (_tool == MaskTool.brush || _tool == MaskTool.erase) ...[
-            Row(
-              children: [
-                const Text('Бийрийн өргөн'),
-                Expanded(
-                  child: Slider(
-                    min: 6,
-                    max: 42,
-                    divisions: 18,
-                    value: _brushWidth,
-                    label: '${_brushWidth.round()}',
-                    onChanged: _busy
-                        ? null
-                        : (value) => setState(() => _brushWidth = value),
-                  ),
-                ),
-              ],
-            ),
-            Wrap(
-              children: [
-                TextButton(
-                  onPressed: _busy || !_ready ? null : _acceptManual,
-                  child: const Text('Маск батлах'),
-                ),
-                TextButton(
-                  onPressed: _busy ? null : _editor.undo,
-                  child: const Text('Буцаах'),
-                ),
-                TextButton(
-                  onPressed: _busy ? null : () => setState(_clearMaskEdit),
-                  child: Text(_editingExisting ? 'Засварыг болих' : 'Цэвэрлэх'),
-                ),
-              ],
-            ),
-          ],
-          if (_draft.masks.isNotEmpty)
-            Wrap(
-              spacing: 6,
-              children: _draft.masks
-                  .asMap()
-                  .entries
-                  .map(
-                    (entry) => InputChip(
-                      label: Text(
-                        '${entry.value.manual ? 'Гар маск' : 'Объект'} ${entry.key + 1}',
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                      onPressed: _busy || _editingExisting
-                          ? null
-                          : () => _correct(entry.value),
-                      onDeleted: _busy || _editingExisting
-                          ? null
-                          : () => setState(
-                              () => _draft.masks.removeAt(entry.key),
-                            ),
-                    ),
-                  )
-                  .toList(),
-            ),
-          if (_draft.masks.isNotEmpty) ...[
-            const Text('Маскны тэлэлт · 1024 px өргөнд'),
-            Wrap(
-              spacing: 6,
-              children: [
-                for (final margin in [0, 8, 16, 24])
-                  ChoiceChip(
-                    label: Text('$margin px'),
-                    selected: _draft.removalMargin == margin,
-                    onSelected: _busy || _editingExisting
-                        ? null
-                        : (_) {
-                            setState(() => _draft.removalMargin = margin);
-                            unawaited(_persist());
-                          },
-                  ),
-              ],
-            ),
-            if (_editingExpanded)
-              const Text(
-                'Эцсийн маск дээр бийрээр нэмж, баллуураар хасна. Батлахад тэлэлтийг дахин хийхгүй.',
-              )
-            else
-              TextButton(
-                onPressed:
-                    _busy || _editingExisting || _editor.strokes.isNotEmpty
-                    ? null
-                    : () => _correct(null),
-                child: const Text('Эцсийн маскыг харах, засах'),
-              ),
-          ],
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed:
-                  _busy || !_ready || !_removalAvailable || _draft.masks.isEmpty
-                  ? null
-                  : _remove,
-              icon: const Icon(Icons.auto_fix_normal_outlined, size: 18),
-              label: Text(
-                _removalError == null
-                    ? 'Сонгосон тавилгыг батлаад арилгах · ${_draft.masks.length}'
-                    : 'Дахин оролдох',
-              ),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size.fromHeight(52),
-                backgroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                side: const BorderSide(color: AppTheme.border),
-              ),
-            ),
+          ListenableBuilder(
+            listenable: _strokeCount,
+            builder: (context, _) => _selectionActions(),
           ),
           if (_removalError != null && !_removing)
             Text(

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../models/design_preferences.dart';
 import '../models/room_design_project.dart';
 import '../services/ai_api_service.dart';
 import '../services/design_draft_store.dart';
@@ -26,7 +27,13 @@ class _AiInteriorScreenState extends State<AiInteriorScreen> {
   late final _draft = widget.draft.workflow == DesignWorkflow.generation
       ? widget.draft
       : widget.draft.fromSource(DesignWorkflow.generation);
-  late final _prompt = TextEditingController(text: _draft.preferences.prompt);
+  late final _prompt = TextEditingController(
+    text:
+        _draft.preferences.roomType == 'bedroom' &&
+            _draft.preferences.prompt == const DesignPreferences().prompt
+        ? 'Модон ор, цагаан хөнжил, зөөлөн гэрэлтэй тухтай унтлагын өрөө.'
+        : _draft.preferences.prompt,
+  );
   Timer? _saveDelay;
   String? _error;
   bool _opening = false;
@@ -67,7 +74,13 @@ class _AiInteriorScreenState extends State<AiInteriorScreen> {
     }
     FocusScope.of(context).unfocus();
     _saveDelay?.cancel();
-    _draft.preferences = _draft.preferences.copyWith(prompt: prompt);
+    final preferences = _draft.preferences;
+    _draft.preferences = preferences.copyWith(
+      prompt: prompt,
+      seed: _draft.previousJobIds.isEmpty
+          ? preferences.seed
+          : (preferences.seed + 1) % 0x100000000,
+    );
     unawaited(_persist());
     setState(() => _opening = true);
     await Navigator.push<void>(

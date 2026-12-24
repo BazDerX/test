@@ -1,10 +1,8 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
-import '../models/catalog_model_3d.dart';
-import '../services/furniture_store.dart';
+import '../services/furniture_ar_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/sanaa_panels.dart';
 
 class FurnishOptions extends StatefulWidget {
   const FurnishOptions({super.key});
@@ -14,119 +12,215 @@ class FurnishOptions extends StatefulWidget {
 }
 
 class _FurnishOptionsState extends State<FurnishOptions> {
-  static const _ar = MethodChannel('sanaa/furniture_ar');
   bool _opening = false;
 
   Future<void> _openAr() async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-      _show('AR ашиглахад ARCore дэмждэг Android утас шаардлагатай.');
-      return;
-    }
-    final models = bundledArCatalog(FurnitureStore.instance.products);
-    if (models.isEmpty) {
-      _show('AR-д ашиглах 3D загвар одоогоор байхгүй байна.');
-      return;
-    }
     setState(() => _opening = true);
     try {
-      await _ar.invokeMethod<void>('open', {
-        'models': [
-          for (final model in models)
-            {
-              'name': model.name,
-              'assetPath': model.assetPath,
-              'productId': model.productId,
-              'thumbnailPath': model.thumbnailPath,
-              'category': model.category,
-              'dimensionsVerified': model.dimensionsVerified,
-              'dimensionsEstimated': model.dimensionsEstimated,
-              'modelIsRepresentative': model.modelIsRepresentative,
-              if (model.widthCm != null) 'widthM': model.widthCm! / 100,
-              if (model.depthCm != null) 'depthM': model.depthCm! / 100,
-              if (model.heightCm != null) 'heightM': model.heightCm! / 100,
-            },
-        ],
-      });
-    } on PlatformException {
-      _show('AR дэлгэцийг нээж чадсангүй. Дахин оролдоно уу.');
-    } on MissingPluginException {
-      _show('Энэ хувилбарт Android AR холболт байхгүй байна.');
+      await FurnitureArService.open(context);
     } finally {
       if (mounted) setState(() => _opening = false);
     }
   }
 
-  void _show(String message) {
-    if (mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
-    }
-  }
-
-  ButtonStyle _buttonStyle({bool secondary = false}) => FilledButton.styleFrom(
-    minimumSize: const Size(double.infinity, 76),
-    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
-    backgroundColor: secondary ? Colors.white : AppTheme.green,
-    foregroundColor: secondary ? AppTheme.green : Colors.white,
-    disabledBackgroundColor: AppTheme.green,
-    textStyle: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(24),
-      side: secondary
-          ? const BorderSide(color: AppTheme.green)
-          : BorderSide.none,
-    ),
-  );
-
   @override
-  Widget build(BuildContext context) => SafeArea(
-    bottom: false,
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(24, 18, 24, 0),
-      child: Column(
-        children: [
-          const Text(
-            'Тохижуулах',
-            style: TextStyle(fontSize: 26, fontWeight: FontWeight.w600),
-          ),
-          Expanded(
-            child: Center(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(vertical: 24),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 320),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      FilledButton(
-                        style: _buttonStyle(),
-                        onPressed: _opening ? null : _openAr,
-                        child: _opening
-                            ? const SizedBox.square(
-                                dimension: 24,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                  semanticsLabel: 'AR',
-                                ),
-                              )
-                            : const Text('AR'),
-                      ),
-                      const SizedBox(height: 20),
-                      FilledButton(
-                        style: _buttonStyle(secondary: true),
-                        onPressed: () =>
-                            Navigator.pushNamed(context, '/room-design'),
-                        child: const Text('Зургаар тохижуулах'),
-                      ),
-                    ],
+  Widget build(BuildContext context) => ColoredBox(
+    color: SanaaPanel.background,
+    child: SafeArea(
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 24, 20, 40),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    'Тохижуулах',
+                    style: TextStyle(
+                      color: AppTheme.ink,
+                      fontSize: 27,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -.4,
+                      height: 1.2,
+                    ),
                   ),
                 ),
-              ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Өрөөгөө тохижуулах аргаа сонгоорой.',
+                  style: TextStyle(
+                    color: SanaaPanel.secondary,
+                    fontSize: 14,
+                    letterSpacing: .2,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 22),
+                _FurnishCard(
+                  image: 'assets/images/furnish_ar.png',
+                  badge: 'AR',
+                  title: 'AR-аар тохижуулах',
+                  description:
+                      'Тавилгыг бодит хэмжээгээр өрөөндөө байрлуулж үзээрэй.',
+                  onPressed: _opening ? null : _openAr,
+                  loading: _opening,
+                ),
+                const SizedBox(height: 22),
+                _FurnishCard(
+                  image: 'assets/images/furnish_ai.png',
+                  badge: 'AI',
+                  title: 'Зургаар тохижуулах',
+                  description:
+                      'Өрөөний зургаа оруулаад AI-аар шинэ загвар гаргаарай.',
+                  secondary: true,
+                  onPressed: () => Navigator.pushNamed(context, '/room-design'),
+                ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
+    ),
+  );
+}
+
+class _FurnishCard extends StatelessWidget {
+  const _FurnishCard({
+    required this.image,
+    required this.badge,
+    required this.title,
+    required this.description,
+    required this.onPressed,
+    this.secondary = false,
+    this.loading = false,
+  });
+
+  final String image, badge, title, description;
+  final VoidCallback? onPressed;
+  final bool secondary, loading;
+
+  @override
+  Widget build(BuildContext context) => FilledButton(
+    onPressed: onPressed,
+    clipBehavior: Clip.antiAlias,
+    style: FilledButton.styleFrom(
+      backgroundColor: Colors.white,
+      disabledBackgroundColor: Colors.white,
+      foregroundColor: AppTheme.green,
+      padding: const EdgeInsets.all(1),
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: const BorderSide(color: SanaaPanel.outline),
+      ),
+    ),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AspectRatio(
+          aspectRatio: 2,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // The badge follows the photo crop at every screen width.
+              final scale = constraints.maxWidth / 340;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  Image.asset(
+                    image,
+                    fit: BoxFit.cover,
+                    excludeFromSemantics: true,
+                  ),
+                  Positioned(
+                    left: 9 * scale,
+                    top: 9 * scale,
+                    child: Container(
+                      constraints: BoxConstraints(
+                        minWidth: 47 * scale,
+                        minHeight: 33 * scale,
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      alignment: Alignment.center,
+                      decoration: const ShapeDecoration(
+                        color: Colors.white,
+                        shape: StadiumBorder(),
+                      ),
+                      child: Text(
+                        badge,
+                        style: const TextStyle(
+                          color: AppTheme.green,
+                          fontSize: 12,
+                          height: 1.2,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(15, 15, 15, 16),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        color: AppTheme.ink,
+                        fontSize: 19,
+                        letterSpacing: -.2,
+                        fontWeight: FontWeight.w700,
+                        height: 1.25,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      description,
+                      style: const TextStyle(
+                        color: SanaaPanel.secondary,
+                        fontSize: 13,
+                        letterSpacing: .18,
+                        height: 1.46,
+                        fontWeight: FontWeight.w400,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              CircleAvatar(
+                radius: 22,
+                backgroundColor: secondary ? SanaaPanel.mint : AppTheme.green,
+                foregroundColor: secondary ? AppTheme.green : Colors.white,
+                child: loading
+                    ? const SizedBox.square(
+                        dimension: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                          semanticsLabel: 'AR',
+                        ),
+                      )
+                    : const Icon(Icons.arrow_forward_rounded, size: 18),
+              ),
+            ],
+          ),
+        ),
+      ],
     ),
   );
 }

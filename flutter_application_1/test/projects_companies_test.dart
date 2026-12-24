@@ -8,6 +8,7 @@ import 'package:flutter_application_1/models/design_preferences.dart';
 import 'package:flutter_application_1/models/room_design_project.dart';
 import 'package:flutter_application_1/services/project_store.dart';
 import 'package:flutter_application_1/screens/projects_screen.dart';
+import 'package:flutter_application_1/screens/home_screen.dart';
 import 'package:flutter_application_1/screens/project_details_screen.dart';
 import 'package:flutter_application_1/screens/placement_editor_screen.dart';
 import 'package:flutter_application_1/screens/furniture_companies_screen.dart';
@@ -96,6 +97,55 @@ void main() {
       'sanaa.projects.v1',
     )!;
     expect(raw.contains('base64'), isFalse);
+  });
+  testWidgets('Home continues the latest saved project and reacts to changes', (
+    tester,
+  ) async {
+    final store = ProjectStore.instance;
+    final saved = SavedDesignProject.fromJson({
+      ...project().changed(name: 'Зассан өрөө').toJson(),
+      'preview_path': null,
+    });
+    await store.put(saved);
+    for (final draft in [false, true]) {
+      await store.put(
+        SavedDesignProject(
+          id: draft ? 'draft' : 'older',
+          name: draft ? 'Ноорог' : 'Өмнөх өрөө',
+          created: draft ? saved.updated! + 10 : 2,
+          saved: !draft,
+          jobId: '',
+          sourceImageId: '',
+          outputImageId: '',
+          preferences: const DesignPreferences(),
+        ),
+      );
+    }
+    store.loaded = false;
+    await tester.pumpWidget(
+      MaterialApp(theme: AppTheme.light, home: const HomeScreen()),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Скандинав · 2 тавилга · Хадгалсан'), findsOneWidget);
+    await tester.ensureVisible(find.text(saved.name));
+    await tester.tap(find.text(saved.name));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<ProjectDetailsScreen>(find.byType(ProjectDetailsScreen))
+          .projectId,
+      saved.id,
+    );
+    expect(find.text('WOO Root'), findsOneWidget);
+    Navigator.of(tester.element(find.byType(ProjectDetailsScreen))).pop();
+    await tester.pumpAndSettle();
+    await store.delete(saved.id);
+    await tester.pumpAndSettle();
+    expect(find.text('Өмнөх өрөө'), findsOneWidget);
+    await store.delete('older');
+    await tester.pumpAndSettle();
+    expect(find.text('Хадгалсан төсөл алга.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
   testWidgets('Project list opens correct details and placement state', (
     tester,
